@@ -158,7 +158,7 @@ def shell(p: dict, prev: dict | None, nxt: dict | None, body: str) -> str:
 
 <nav class="topbar" aria-label="Site">
   <div class="container topbar-in">
-    <a class="wordmark" href="../">Samuel Seka</a>
+    <a class="wordmark" href="../" aria-label="Samuel Seka, home">SS.</a>
     <div class="topnav"><a href="../#work">Work</a><a href="../#about">About</a><a href="https://github.com/Pcode27">GitHub</a><a href="https://www.linkedin.com/in/samuel-seka-4129091a1/">LinkedIn</a><a href="mailto:samuelseka27@gmail.com">Contact</a></div>
   </div>
 </nav>
@@ -184,7 +184,7 @@ def shell(p: dict, prev: dict | None, nxt: dict | None, body: str) -> str:
 <footer class="site-footer">
   <div class="container">
     <p><strong>A note on anonymisation.</strong> Most of this work was built for organisations under confidentiality, and its code is private. Organisation names, schemas, endpoints and business figures are removed, and code excerpts are rewritten with identifiers replaced. Charts marked illustrative run synthetic data through the same rules as the real system; every other number comes from the code, its committed output or its own documentation.</p>
-    <p>Samuel Seka · <a href="mailto:samuelseka27@gmail.com">samuelseka27@gmail.com</a> · <a href="https://github.com/Pcode27">github.com/Pcode27</a> · <a href="https://www.linkedin.com/in/samuel-seka-4129091a1/">LinkedIn</a></p>
+    <p><a href="mailto:samuelseka27@gmail.com">samuelseka27@gmail.com</a> · <a href="https://github.com/Pcode27">github.com/Pcode27</a> · <a href="https://www.linkedin.com/in/samuel-seka-4129091a1/">LinkedIn</a></p>
   </div>
 </footer>
 </body>
