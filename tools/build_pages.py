@@ -158,14 +158,14 @@ def shell(p: dict, prev: dict | None, nxt: dict | None, body: str) -> str:
 
 <nav class="topbar" aria-label="Site">
   <div class="container topbar-in">
-    <a class="wordmark" href="../index.html">Samuel Seka</a>
-    <div class="topnav"><a href="../index.html#work">Work</a><a href="../index.html#about">About</a><a href="https://github.com/Pcode27">GitHub</a><a href="https://www.linkedin.com/in/samuel-seka-4129091a1/">LinkedIn</a><a href="mailto:samuelseka27@gmail.com">Contact</a></div>
+    <a class="wordmark" href="../">Samuel Seka</a>
+    <div class="topnav"><a href="../#work">Work</a><a href="../#about">About</a><a href="https://github.com/Pcode27">GitHub</a><a href="https://www.linkedin.com/in/samuel-seka-4129091a1/">LinkedIn</a><a href="mailto:samuelseka27@gmail.com">Contact</a></div>
   </div>
 </nav>
 
 <header class="page-head">
   <div class="container">
-    <a class="back" href="../index.html">All work</a>
+    <a class="back" href="../#work">All work</a>
     <p class="eyebrow">{esc(p["kicker"])}</p>
     <h1>{esc(p["title"])}</h1>
     <p class="standfirst">{esc(p["standfirst"])}</p>

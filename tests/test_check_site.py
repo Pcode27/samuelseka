@@ -199,7 +199,7 @@ class LiveSiteTests(unittest.TestCase):
 
     def test_pages_have_the_full_case_study_structure(self):
         for slug, html in self.pages.items():
-            for part in ('class="back" href="../index.html"', '<dl class="facts">', 'class="glance"',
+            for part in ('class="back" href="../#work"', '<dl class="facts">', 'class="glance"',
                          "<h2>Context</h2>", "Trade-offs and what I would do next", '<nav class="pager"'):
                 self.assertIn(part, html, f"{slug}: {part}")
 
