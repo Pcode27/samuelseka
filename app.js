@@ -226,9 +226,12 @@
     draw();
   }
 
-  // ---------------------------------------------------------------- 3. revenue (illustrative)
+  // ---------------------------------------------------------------- 3. hospital BI platform (illustrative)
+  // Three modules on one warehouse. Every view runs a port of the module's own rule on seeded synthetic data.
+
+  // Revenue: monthly invoices with the extract cutting the last month short (KES thousands per invoice).
   function revenueData() {
-    var rng = mulberry32(11), months = [], n = 1180, avg = 18.0;
+    var rng = mulberry32(11), months = [], n = 640, avg = 18.0;
     var names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb"];
     for (var i = 0; i < names.length; i++) {
       n = Math.round(n * (1 + 0.012 + 0.05 * normal(rng)));
@@ -237,8 +240,10 @@
     }
     months[months.length - 1].n = Math.round(months[months.length - 2].n * 0.56); // extract cut short
     months.forEach(function (r, i) {
-      r.rev = r.n * r.avg;
-      if (i > 0) { var p = months[i - 1]; r.vol = (r.n - p.n) * p.avg; r.int = (r.avg - p.avg) * p.n; }
+      r.rev = r.n * r.avg / 1000; // KES millions
+      if (i > 0) { var p = months[i - 1]; r.vol = (r.n - p.n) * p.avg / 1000; r.int = (r.avg - p.avg) * p.n / 1000; }
+      var w = months.slice(Math.max(0, i - 2), i + 1);
+      r.roll3 = mean(w.map(function (x) { return x.n * x.avg / 1000; }));
     });
     var last = months.length - 1, ref = median([months[last - 3].n, months[last - 2].n, months[last - 1].n]);
     var mom = months[last].n / months[last - 1].n - 1;
@@ -246,52 +251,317 @@
     if (months[last].n < 0.75 * ref || mom < -0.25) months[last].complete = false;
     return months;
   }
-  function vizRevenue(c, mini) {
-    var rule = true, W = 640, H = mini ? 132 : 330, data = revenueData();
-    var bar = mini ? null : controls(c), holder = html("div", {}, c), read = mini ? null : html("p", { class: "readout" }, c);
-    if (bar) toggleGroup(bar, [{ label: "Partial-month rule on", value: true }, { label: "Rule off", value: false }], rule, function (v) { rule = v; draw(); });
+
+  // Exposure counted once: open receivables are a balance, leakage is a flow, unknown payer is a subset.
+  function exposureBridge(e) {
+    var flow = e.pharmacy + e.theatre + e.credit;
+    return { totalAr: e.pending + e.submitted, flow: flow, attributedPending: e.pending - e.unknownPending,
+             recoverableInternal: e.pending + flow, totalExposure: e.pending + e.submitted + flow,
+             doubleCounted: e.pending + e.submitted + flow + e.unknown };
+  }
+  // KES millions, synthetic. Shares follow the split the module documents, not its amounts.
+  var EXPOSURE = { pending: 24.4, submitted: 15.6, unknown: 3.1, unknownPending: 3.1, pharmacy: 2.2, theatre: 0.28, credit: 0.32 };
+
+  // Stock: idle-stock root cause, ported rule for rule.
+  function rootCause(s) {
+    if (s.noHistory) return { cause: s.daysIdle > 730 ? "Dormant" : "No history", monthsToClear: null };
+    var rm = s.recentQty / (Math.max(14, 90 - s.daysIdle) / 30), cause;
+    if (s.peak === 0) cause = "Never dispensed";
+    else if (s.recentItr > 6 && s.daysIdle < 90) cause = "Procurement gap";
+    else if (rm === 0) cause = "Demand ceased";
+    else if (rm < 0.2 * s.peak) cause = "Demand dropped";
+    else cause = "Over-ordered";
+    var mtc = rm > 0 && s.soh > 0 ? s.soh / rm : null;
+    if (cause === "Procurement gap" && (s.daysIdle >= 90 || (mtc !== null && mtc > 12))) cause = "Over-ordered";
+    return { cause: cause, monthsToClear: mtc };
+  }
+  function idleAction(d) { return d >= 180 ? "Write off / return" : d >= 90 ? "Return to supplier" : d >= 60 ? "Reduce next order" : "Monitor"; }
+
+  function stockData() {
+    var rng = mulberry32(31), u = function (a, b) { return a + (b - a) * rng(); }, out = [];
+    var plan = [["over", 14], ["dropped", 10], ["ceased", 15], ["gap", 8], ["never", 4], ["dormant", 5], ["fresh", 10]];
+    plan.forEach(function (p) {
+      for (var i = 0; i < p[1]; i++) {
+        var peak = u(40, 320), s = { peak: peak, recentItr: u(0.5, 5), price: Math.exp(u(Math.log(25), Math.log(1800))) };
+        var active = function () { return Math.max(14, 90 - s.daysIdle) / 30; };
+        if (p[0] === "over") { s.daysIdle = Math.round(u(14, 85)); var r = peak * u(0.3, 0.9); s.recentQty = r * active(); s.soh = r * u(4, 20); }
+        if (p[0] === "dropped") { s.daysIdle = Math.round(u(20, 85)); s.recentQty = peak * u(0.03, 0.18) * active(); s.soh = peak * u(1, 4); }
+        if (p[0] === "ceased") { s.daysIdle = Math.round(u(90, 520)); s.recentQty = 0; s.recentItr = 0; s.soh = peak * u(0.5, 3); }
+        if (p[0] === "gap") { s.daysIdle = Math.round(u(14, 45)); var g = peak * u(0.6, 1.1); s.recentQty = g * active(); s.recentItr = u(6.5, 14); s.soh = g * u(0.3, 2); }
+        if (p[0] === "never") { s.daysIdle = Math.round(u(120, 600)); s.peak = 0; s.recentQty = 0; s.soh = u(20, 200); }
+        if (p[0] === "dormant") { s.daysIdle = Math.round(u(740, 950)); s.noHistory = true; s.soh = u(20, 250); }
+        if (p[0] === "fresh") { s.daysIdle = Math.round(u(1, 13)); s.recentQty = peak * 3; s.soh = peak * u(0.5, 2); }
+        s.soh = Math.round(s.soh);
+        s.value = s.soh * s.price / 1000; // KES thousands: stock on hand x average dispensing price
+        var rc = rootCause(s);
+        s.cause = rc.cause; s.monthsToClear = rc.monthsToClear; s.action = idleAction(s.daysIdle);
+        s.id = "SKU-" + String(out.length + 101);
+        out.push(s);
+      }
+    });
+    return out;
+  }
+  function idleSummary(skus, threshold) {
+    var r = { dead: 0, slow: 0, deadValue: 0, slowValue: 0, byCause: {} };
+    skus.forEach(function (s) {
+      if (s.daysIdle < threshold || s.soh <= 0) return;
+      if (s.daysIdle >= 90) { r.dead++; r.deadValue += s.value; } else { r.slow++; r.slowValue += s.value; }
+      r.byCause[s.cause] = (r.byCause[s.cause] || 0) + s.value;
+    });
+    r.idleCapital = r.deadValue + r.slowValue;
+    return r;
+  }
+
+  // Reporting: weekly targets judged on pace (last four weekly gains) against what the remaining weeks need.
+  var RUN_RATE_WINDOW = 4, QUARTER_WEEKS = 13;
+  function paceStatus(value, target, rate, need) {
+    if (target && value >= target) return "met";
+    if (rate === null || !target) return null;
+    if (need === null) return "off";
+    return rate >= need * 0.95 ? "on" : rate >= need * 0.7 ? "risk" : "off";
+  }
+  function reportingData() {
+    function cum(start, inc) { var v = start, a = []; inc.forEach(function (d) { v += d; a.push(v); }); return a; }
+    return [
+      { k: "Unique patients", target: 52000, s: cum(6000, [3000, 3200, 3500, 3600, 3800, 4000, 4100, 4300, 4400, 4500, 4600, 4700, 4800]) },
+      { k: "Partner agreements", target: 16, s: cum(6, [1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1]) },
+      { k: "Facilities live", target: 40, s: cum(2, [1, 2, 2, 3, 2, 3, 3, 3, 3, 4, 3, 4, 3]) },
+      { k: "Associates onboarded", target: 120, s: cum(20, [6, 6, 5, 7, 8, 6, 7, 8, 7, 6, 7, 8, 7]) }
+    ];
+  }
+  function trackAt(t, week) {
+    var i = week - 1, value = t.s[i], weeksLeft = QUARTER_WEEKS - week;
+    var j = Math.max(0, i - RUN_RATE_WINDOW), rate = i - j >= 1 ? (t.s[i] - t.s[j]) / (i - j) : null;
+    var need = weeksLeft > 0 ? Math.max(t.target - value, 0) / weeksLeft : null;
+    return { value: value, pct: value / t.target, rate: rate, need: need, status: paceStatus(value, t.target, rate, need) };
+  }
+
+  var CAUSE_COLOR = { "Over-ordered": C.navy, "Demand dropped": "#7B93D6", "Demand ceased": C.amber, "Procurement gap": C.green,
+                      "Never dispensed": "#94A3B8", "Dormant": C.red, "No history": "#CBD5E1" };
+  var STATUS = { met: ["Target met", C.green, C.greenSoft], on: ["On track", C.navy, C.navySoft], risk: ["At risk", C.amber, C.amberSoft], off: ["Off track", C.red, C.redSoft] };
+
+  function kpis(container, items) {
+    var wrap = html("div", { class: "kpis" }, container);
+    items.forEach(function (k) {
+      var d = html("div", { class: "kpi" + (k.tone ? " " + k.tone : "") }, wrap);
+      html("span", { text: k.label }, d); html("b", { text: k.value }, d);
+      if (k.note) html("small", { text: k.note }, d);
+    });
+  }
+
+  function platformRevenue(c) {
+    var rule = true, view = "once", data = revenueData(), ex = exposureBridge(EXPOSURE);
+    var bar = controls(c), top = html("div", {}, c), holder = html("div", {}, c), bar2 = controls(c), exHolder = html("div", {}, c), read = html("p", { class: "readout" }, c);
+    toggleGroup(bar, [{ label: "Partial-month rule on", value: true }, { label: "Rule off", value: false }], rule, function (v) { rule = v; draw(); });
+    toggleGroup(bar2, [{ label: "Exposure counted once", value: "once" }, { label: "Unknown payer added on top", value: "double" }], view, function (v) { view = v; drawExposure(); });
     function draw() {
-      holder.innerHTML = "";
-      var svg = root(holder, W, H, "Monthly revenue with volume and intensity effects; last month incomplete");
-      var defs = el("defs", {}, svg), pat = el("pattern", { id: "hatch" + (mini ? "m" : "f"), width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, defs);
-      el("rect", { width: 6, height: 6, fill: "#F1F5F9" }, pat); el("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: C.line, "stroke-width": 3 }, pat);
-      var L = mini ? 4 : 50, R = W - 6, n = data.length, slot = (R - L) / n, bw = slot * 0.62;
-      var topH = mini ? 120 : 170, topY = 6;
-      var rMax = Math.max.apply(null, data.map(function (d) { return d.rev; })) * 1.05;
-      var yr = function (v) { return topY + topH - topH * v / rMax; };
-      if (!mini) [0, 0.5, 1].forEach(function (f) { var v = rMax * f; el("line", { x1: L, x2: R, y1: yr(v), y2: yr(v), class: "gridline" }, svg); text(svg, L - 6, yr(v) + 4, fmt(v / 1000, 0) + "k", { "text-anchor": "end" }); });
-      data.forEach(function (d, i) {
-        var x = L + i * slot + (slot - bw) / 2, partial = rule && !d.complete;
-        el("rect", { x: x, y: yr(d.rev), width: bw, height: topY + topH - yr(d.rev), rx: 2, fill: partial ? "url(#hatch" + (mini ? "m" : "f") + ")" : (!d.complete ? C.red : C.navy), opacity: partial ? 1 : 0.9,
-          "data-tip": mini ? null : "<b>" + d.m + "</b>: revenue " + fmt(d.rev / 1000, 1) + "k, " + fmt(d.n) + " invoices" + (d.vol !== undefined ? "<br>volume effect " + fmt(d.vol / 1000, 1) + "k, intensity " + fmt(d.int / 1000, 1) + "k" : "") + (!d.complete ? "<br><b>flagged incomplete</b>" : "") }, svg);
-        if (!mini) text(svg, x + bw / 2, topY + topH + 14, d.m, { "text-anchor": "middle" });
+      top.innerHTML = ""; holder.innerHTML = "";
+      var n = data.length, last = data[n - 1];
+      var cur = rule && !last.complete ? data[n - 2] : last, pri = data[data.indexOf(cur) - 1], mom = 100 * (cur.rev / pri.rev - 1);
+      kpis(top, [
+        { label: rule ? "Latest complete month" : "Latest month", value: "KES " + fmt(cur.rev, 1) + "M", note: (mom >= 0 ? "+" : "") + fmt(mom, 1) + "% vs prior", tone: mom < -20 ? "bad" : "" },
+        { label: "Open receivables", value: "KES " + fmt(ex.totalAr, 1) + "M", note: fmt(100 * EXPOSURE.pending / ex.totalAr) + "% not yet submitted" },
+        { label: "Recoverable without the payer", value: fmt(100 * ex.recoverableInternal / ex.totalExposure) + "%", note: "of total exposure" },
+        { label: "Unknown payer", value: fmt(100 * EXPOSURE.unknownPending / EXPOSURE.pending, 1) + "%", note: "of unsubmitted claims" }
+      ]);
+      var W = 860, H = 300, svg = root(holder, W, H, "Monthly revenue with three-month average and volume versus intensity drivers");
+      var L = 52, R = W - 12, topY = 10, topH = 150, slot = (R - L) / n, xc = function (i) { return L + slot * (i + 0.5); };
+      var rMax = Math.max.apply(null, data.map(function (d) { return d.rev; })) * 1.12, yr = function (v) { return topY + topH - topH * v / rMax; };
+      [0, 0.5, 1].forEach(function (f) { var v = rMax * f; el("line", { x1: L, x2: R, y1: yr(v), y2: yr(v), class: "gridline" }, svg); text(svg, L - 8, yr(v) + 4, fmt(v, 0) + "M", { "text-anchor": "end" }); });
+      var shown = data.filter(function (d) { return !(rule && !d.complete); });
+      var area = "M" + xc(0) + "," + yr(0) + " " + shown.map(function (d, i) { return "L" + xc(i) + "," + yr(d.rev); }).join(" ") + " L" + xc(shown.length - 1) + "," + yr(0) + "Z";
+      el("path", { d: area, fill: C.navy, opacity: 0.08 }, svg);
+      el("polyline", { points: shown.map(function (d, i) { return xc(i) + "," + yr(d.rev); }).join(" "), fill: "none", stroke: C.navy, "stroke-width": 2.4 }, svg);
+      el("polyline", { points: data.map(function (d, i) { return xc(i) + "," + yr(d.roll3); }).join(" "), fill: "none", stroke: C.ink2, "stroke-width": 1.4, "stroke-dasharray": "2 4" }, svg);
+      text(svg, xc(2), yr(data[2].roll3) + 16, "3-month average", { style: "fill:" + C.ink2 });
+      if (rule && !last.complete) {
+        el("line", { x1: xc(n - 2), y1: yr(data[n - 2].rev), x2: xc(n - 1), y2: yr(last.rev), stroke: C.amber, "stroke-width": 1.6, "stroke-dasharray": "4 4" }, svg);
+        el("circle", { cx: xc(n - 1), cy: yr(last.rev), r: 6, fill: "#fff", stroke: C.amber, "stroke-width": 2.4, class: "hot",
+          "data-tip": "<b>" + last.m + "</b>: " + fmt(last.n) + " invoices, under 75% of the trailing median<br>Flagged in flight, kept out of the headline" }, svg);
+        text(svg, xc(n - 1) - 10, yr(last.rev) + 22, "in flight", { "text-anchor": "end", style: "fill:" + C.amber });
+      } else {
+        text(svg, xc(n - 1) - 8, yr(last.rev) + 18, "reads as a collapse", { "text-anchor": "end", style: "fill:" + C.red });
+      }
+      shown.forEach(function (d, i) {
+        el("circle", { cx: xc(i), cy: yr(d.rev), r: 9, fill: "transparent", class: "hot",
+          "data-tip": "<b>" + d.m + "</b>: KES " + fmt(d.rev, 2) + "M from " + fmt(d.n) + " invoices<br>3-month average " + fmt(d.roll3, 2) + "M" }, svg);
       });
-      if (mini) return;
-      // effects panel
-      var eY = topY + topH + 44, eH = H - eY - 18, mid = eY + eH / 2;
-      var vals = data.slice(1).filter(function (d) { return d.complete || !rule; });
-      var eMax = Math.max.apply(null, vals.map(function (d) { return Math.max(Math.abs(d.vol), Math.abs(d.int)); })) * 1.1;
-      var ye = function (v) { return mid - (eH / 2) * v / eMax; };
+      data.forEach(function (d, i) { text(svg, xc(i), topY + topH + 16, d.m, { "text-anchor": "middle" }); });
+      // driver bars: last 8 months
+      var eY = topY + topH + 46, eH = H - eY - 6, mid = eY + eH / 2, recent = data.slice(n - 8);
+      var scaled = recent.filter(function (d) { return !(rule && !d.complete); });
+      var eMax = Math.max.apply(null, scaled.map(function (d) { return Math.max(Math.abs(d.vol), Math.abs(d.int)); })) * 1.1;
       el("line", { x1: L, x2: R, y1: mid, y2: mid, class: "axis" }, svg);
-      text(svg, L - 6, eY + 8, "effects", { "text-anchor": "end" });
-      data.forEach(function (d, i) {
-        if (i === 0) return;
-        var x = L + i * slot + (slot - bw) / 2, hw = bw / 2 - 1;
-        if (rule && !d.complete) { text(svg, x + bw / 2, mid + 4, "excl.", { "text-anchor": "middle" }); return; }
-        [[d.vol, C.navy, 0, "volume"], [d.int, C.amber, hw + 2, "intensity"]].forEach(function (e) {
-          var y = Math.min(ye(e[0]), mid), h = Math.abs(ye(e[0]) - mid);
-          el("rect", { x: x + e[2], y: y, width: hw, height: Math.max(1, h), fill: e[1], "data-tip": "<b>" + d.m + "</b> " + e[3] + " effect: " + fmt(e[0] / 1000, 1) + "k" }, svg);
+      text(svg, L - 8, mid + 4, "drivers", { "text-anchor": "end" });
+      recent.forEach(function (d) {
+        var i = data.indexOf(d), bw = slot * 0.26;
+        if (rule && !d.complete) { text(svg, xc(i), mid + 4, "excl.", { "text-anchor": "middle" }); return; }
+        [[d.vol, C.navy, -bw - 1, "volume (more or fewer invoices)"], [d.int, C.amber, 1, "intensity (value per invoice)"]].forEach(function (e) {
+          var h = (eH / 2) * Math.abs(e[0]) / eMax;
+          el("rect", { x: xc(i) + e[2], y: e[0] >= 0 ? mid - h : mid, width: bw, height: Math.max(1, h), fill: e[1], class: "hot",
+            "data-tip": "<b>" + d.m + "</b> " + e[3] + ": " + (e[0] >= 0 ? "+" : "") + fmt(e[0], 2) + "M" }, svg);
         });
       });
-      el("rect", { x: R - 170, y: eY - 22, width: 10, height: 10, fill: C.navy }, svg); text(svg, R - 156, eY - 13, "volume");
-      el("rect", { x: R - 100, y: eY - 22, width: 10, height: 10, fill: C.amber }, svg); text(svg, R - 86, eY - 13, "intensity");
-      var last = data[n - 1], prev = data[n - 2];
-      var cur = rule ? prev : last, pri = rule ? data[n - 3] : prev;
-      read.innerHTML = rule
-        ? "Last month has " + fmt(last.n) + " invoices, under 75% of its trailing median, so it is flagged incomplete. Headline KPI anchors to <b>" + cur.m + "</b>: <b>" + (cur.rev >= pri.rev ? "+" : "") + fmt(100 * (cur.rev / pri.rev - 1), 1) + "%</b> vs prior."
-        : "Without the rule, the headline reads <b>" + fmt(100 * (cur.rev / pri.rev - 1), 1) + "%</b> month on month: a collapse that is only an extract cutoff.";
+      el("rect", { x: R - 190, y: eY - 14, width: 10, height: 10, fill: C.navy }, svg); text(svg, R - 176, eY - 5, "volume");
+      el("rect", { x: R - 120, y: eY - 14, width: 10, height: 10, fill: C.amber }, svg); text(svg, R - 106, eY - 5, "intensity");
+    }
+    function drawExposure() {
+      exHolder.innerHTML = "";
+      var W = 860, H = 92, svg = root(exHolder, W, H, "Financial exposure split into unsubmitted claims, submitted unpaid claims and leakage");
+      var total = view === "once" ? ex.totalExposure : ex.doubleCounted, L = 0, R = W, y = 22, h = 30;
+      var segs = [
+        { k: "Not yet submitted (our clock)", v: EXPOSURE.pending, f: C.red },
+        { k: "Submitted, unpaid (payer's clock)", v: EXPOSURE.submitted, f: C.amber },
+        { k: "Leakage: pharmacy, theatre, credit notes", v: ex.flow, f: "#64748B" }
+      ];
+      if (view === "double") segs.push({ k: "Unknown payer counted a second time", v: EXPOSURE.unknown, f: "url(#dbl)" });
+      var defs = el("defs", {}, svg), pat = el("pattern", { id: "dbl", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, defs);
+      el("rect", { width: 6, height: 6, fill: C.redSoft }, pat); el("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: C.red, "stroke-width": 2 }, pat);
+      text(svg, 0, 13, "Total exposure KES " + fmt(total, 1) + "M" + (view === "double" ? "  (overstated)" : ""), { class: "lbl", style: view === "double" ? "fill:" + C.red : null });
+      var x = L;
+      segs.forEach(function (s) {
+        var w = (R - L) * s.v / total;
+        el("rect", { x: x, y: y, width: Math.max(1, w - 1), height: h, fill: s.f, class: "hot", "data-tip": "<b>" + s.k + "</b><br>KES " + fmt(s.v, 2) + "M, " + fmt(100 * s.v / total, 1) + "%" }, svg);
+        if (w > 60) text(svg, x + 8, y + h / 2 + 4, fmt(100 * s.v / total) + "%", { style: "fill:#fff;font-weight:700" });
+        x += w;
+      });
+      var lx = 0;
+      segs.forEach(function (s) {
+        el("rect", { x: lx, y: 66, width: 10, height: 10, rx: 2, fill: s.f }, svg);
+        text(svg, lx + 14, 75, s.k); lx += s.k.length * 5.6 + 34;
+      });
+      read.innerHTML = view === "once"
+        ? "Receivables are a balance and leakage is a flow, so they add once. The unknown-payer balance already sits inside unsubmitted claims: <b>" + fmt(100 * EXPOSURE.unknownPending / EXPOSURE.pending, 1) + "%</b> of it."
+        : "Adding the unknown-payer balance on top counts it twice and overstates exposure by <b>" + fmt(100 * (ex.doubleCounted / ex.totalExposure - 1), 1) + "%</b>. The module's docstring records an earlier headline that did this.";
+    }
+    draw(); drawExposure();
+  }
+
+  function platformStock(c) {
+    var threshold = 30, skus = stockData();
+    var bar = controls(c), top = html("div", {}, c), holder = html("div", {}, c), read = html("p", { class: "readout" }, c);
+    var lab = html("label", {}, bar); lab.appendChild(document.createTextNode("Idle for at least "));
+    var slider = html("input", { type: "range", min: 14, max: 90, step: 1, value: threshold, "aria-label": "Idle days threshold" }, lab);
+    var out = html("b", { text: threshold + " days" }, lab);
+    slider.addEventListener("input", function () { threshold = +slider.value; out.textContent = threshold + " days"; draw(); });
+    function draw() {
+      top.innerHTML = ""; holder.innerHTML = "";
+      var sm = idleSummary(skus, threshold);
+      kpis(top, [
+        { label: "Dead SKUs (90 days or more)", value: fmt(sm.dead), note: "KES " + fmt(sm.deadValue, 0) + "k held" },
+        { label: "Slow SKUs (" + threshold + " to 89 days)", value: fmt(sm.slow), note: "KES " + fmt(sm.slowValue, 0) + "k held" },
+        { label: "Idle capital", value: "KES " + fmt(sm.idleCapital / 1000, 2) + "M", note: "stock on hand x average dispensing price", tone: "warn" },
+        { label: "Largest cause", value: Object.keys(sm.byCause).sort(function (a, b) { return sm.byCause[b] - sm.byCause[a]; })[0] || "none", note: "by value" }
+      ]);
+      var W = 860, H = 320, svg = root(holder, W, H, "Idle stock by days idle and value, coloured by root cause, with value by root cause");
+      var L = 56, R = 540, T = 10, B = H - 36;
+      var dx = function (d) { return L + (R - L) * Math.sqrt(d) / Math.sqrt(960); };
+      var vMax = Math.max.apply(null, skus.map(function (s) { return s.value; })) * 1.05;
+      var vy = function (v) { return B - (B - T) * Math.sqrt(v) / Math.sqrt(vMax); };
+      [0, 0.25, 1].forEach(function (f) { var v = vMax * f; el("line", { x1: L, x2: R, y1: vy(v), y2: vy(v), class: "gridline" }, svg); text(svg, L - 8, vy(v) + 4, fmt(v, 0) + "k", { "text-anchor": "end" }); });
+      [7, 30, 90, 180, 365, 730].forEach(function (d) { text(svg, dx(d), B + 16, d + "d", { "text-anchor": "middle" }); });
+      text(svg, R, B + 30, "days since last dispensed (square-root scale)", { "text-anchor": "end" });
+      el("rect", { x: L, y: T, width: dx(threshold) - L, height: B - T, fill: "#F1F5F9", opacity: 0.8 }, svg);
+      el("line", { x1: dx(threshold), x2: dx(threshold), y1: T, y2: B, stroke: C.amber, "stroke-dasharray": "4 3" }, svg);
+      text(svg, dx(threshold) + 4, T + 10, "slow", { style: "fill:" + C.amber });
+      el("line", { x1: dx(90), x2: dx(90), y1: T, y2: B, stroke: C.red, "stroke-dasharray": "4 3" }, svg);
+      text(svg, dx(90) + 4, T + 10, "dead", { style: "fill:" + C.red });
+      skus.forEach(function (s) {
+        var on = s.daysIdle >= threshold;
+        el("circle", { cx: dx(s.daysIdle), cy: vy(s.value), r: on ? 5.5 : 4, fill: on ? CAUSE_COLOR[s.cause] : "#CBD5E1", opacity: on ? 0.9 : 0.6, stroke: "#fff", "stroke-width": 1, class: "hot",
+          "data-tip": "<b>" + s.id + "</b>: idle " + s.daysIdle + " days, " + fmt(s.soh) + " units, KES " + fmt(s.value, 1) + "k" +
+            (on ? "<br>Root cause: <b>" + s.cause + "</b>" + (s.monthsToClear ? ", clears in ~" + (s.monthsToClear > 36 ? "&gt;3 yr" : fmt(s.monthsToClear, 1) + " mo") : "") + "<br>Action: " + s.action : "<br>Below the idle threshold") }, svg);
+      });
+      // value by cause
+      var causes = Object.keys(CAUSE_COLOR).filter(function (k) { return sm.byCause[k]; }).sort(function (a, b) { return sm.byCause[b] - sm.byCause[a]; });
+      var bx = 700, bw = W - bx - 70, bMax = Math.max.apply(null, causes.map(function (k) { return sm.byCause[k]; }).concat([1]));
+      text(svg, 590, T + 4, "Idle value by root cause", { class: "lbl" });
+      causes.forEach(function (k, i) {
+        var y = T + 22 + i * 34, w = bw * sm.byCause[k] / bMax;
+        text(svg, bx - 8, y + 13, k, { "text-anchor": "end" });
+        el("rect", { x: bx, y: y, width: Math.max(2, w), height: 18, rx: 3, fill: CAUSE_COLOR[k], class: "hot", "data-tip": "<b>" + k + "</b>: KES " + fmt(sm.byCause[k], 0) + "k, " + fmt(100 * sm.byCause[k] / sm.idleCapital) + "% of idle capital" }, svg);
+        text(svg, bx + w + 6, y + 13, fmt(sm.byCause[k], 0) + "k", { class: "big" });
+      });
+      read.innerHTML = "Move the threshold: everything idle 90 days or more has no dispensing in the 90-day window, so the rule can only call it <b>Demand ceased</b>, <b>Never dispensed</b> or <b>Dormant</b>. Over-ordering shows up in the slow band, while there is still time to cut the next order.";
     }
     draw();
+  }
+
+  function platformReporting(c) {
+    var week = 9, data = reportingData();
+    var bar = controls(c), holder = html("div", {}, c), read = html("p", { class: "readout" }, c);
+    var lab = html("label", {}, bar); lab.appendChild(document.createTextNode("Week ending "));
+    var slider = html("input", { type: "range", min: 2, max: QUARTER_WEEKS, step: 1, value: week, "aria-label": "Week of quarter" }, lab);
+    var out = html("b", { text: "week " + week + " of " + QUARTER_WEEKS }, lab);
+    slider.addEventListener("input", function () { week = +slider.value; out.textContent = "week " + week + " of " + QUARTER_WEEKS; draw(); });
+    function draw() {
+      holder.innerHTML = "";
+      var W = 860, H = 230, svg = root(holder, W, H, "Quarterly targets with percent complete and pace status");
+      var cw = W / data.length, worst = null;
+      data.forEach(function (t, i) {
+        var a = trackAt(t, week), cx = cw * i + cw / 2, cy = 70, r = 46, st = STATUS[a.status] || ["Needs two weeks", C.muted, "#F1F5F9"];
+        var circ = 2 * Math.PI * r, p = Math.min(1, a.pct);
+        el("circle", { cx: cx, cy: cy, r: r, fill: "none", stroke: C.grid, "stroke-width": 9 }, svg);
+        el("circle", { cx: cx, cy: cy, r: r, fill: "none", stroke: st[1], "stroke-width": 9, "stroke-linecap": "round",
+          "stroke-dasharray": (circ * p) + " " + circ, transform: "rotate(-90 " + cx + " " + cy + ")" }, svg);
+        text(svg, cx, cy + 6, fmt(100 * a.pct) + "%", { "text-anchor": "middle", class: "big", style: "font-size:18px" });
+        text(svg, cx, cy + 74, t.k, { "text-anchor": "middle", class: "lbl" });
+        text(svg, cx, cy + 92, fmt(a.value) + " of " + fmt(t.target), { "text-anchor": "middle" });
+        var pw = 92;
+        var g = el("g", { class: "hot", "data-tip": "<b>" + t.k + "</b><br>pace " + (a.rate === null ? "n/a" : fmt(a.rate, 1) + "/week") + " over the last " + RUN_RATE_WINDOW + " weeks<br>needed " + (a.need === null ? "n/a" : fmt(a.need, 1) + "/week") + " for " + (QUARTER_WEEKS - week) + " weeks left" }, svg);
+        el("rect", { x: cx - pw / 2, y: cy + 102, width: pw, height: 22, rx: 11, fill: st[2], stroke: st[1] }, g);
+        text(g, cx, cy + 117, st[0], { "text-anchor": "middle", style: "fill:" + st[1] + ";font-weight:700" });
+        if (a.status && a.status !== "met" && a.status !== "on" && (!worst || a.pct > worst.a.pct)) worst = { t: t, a: a };
+      });
+      read.innerHTML = worst
+        ? "<b>" + worst.t.k + "</b> is " + fmt(100 * worst.a.pct) + "% done, which looks fine as a percentage. Pace says otherwise: " + fmt(worst.a.rate, 1) + "/week against " + fmt(worst.a.need, 1) + "/week needed. Status: <b>" + STATUS[worst.a.status][0].toLowerCase() + "</b>."
+        : "Every target is on pace or met this week. Hover a status for its pace and what the remaining weeks need.";
+    }
+    draw();
+  }
+
+  function vizPlatform(c, mini) {
+    if (mini) return platformMini(c);
+    var views = { revenue: platformRevenue, stock: platformStock, reporting: platformReporting }, panes = {};
+    var bar = html("div", { class: "controls views" }, c), body = html("div", {}, c), cap = html("p", { class: "view-note" }, c);
+    var notes = {
+      revenue: "Revenue module. The partial-month rule tests invoice count against the trailing three-month median. Drivers split each change into volume and value per invoice.",
+      stock: "Inventory module. Value is stock on hand at average dispensing price. Each idle SKU gets a root cause and an action by days idle: monitor, reduce, return, write off.",
+      reporting: "Internal reporting. A target is on track when the last four weeks' gain per week is at least 95% of what the remaining weeks need, and at risk from 70%."
+    };
+    function show(v) {
+      Object.keys(panes).forEach(function (k) { panes[k].hidden = k !== v; });
+      if (!panes[v]) { panes[v] = html("div", {}, body); views[v](panes[v]); }
+      cap.textContent = notes[v];
+    }
+    toggleGroup(bar, [{ label: "Revenue", value: "revenue" }, { label: "Stock value", value: "stock" }, { label: "Reporting", value: "reporting" }], "revenue", show);
+    show("revenue");
+  }
+
+  function platformMini(c) {
+    var W = 640, H = 300, svg = root(c, W, H, "Dashboard preview: revenue trend with in-flight month, exposure split and idle stock by root cause");
+    var data = revenueData(), n = data.length, L = 10, R = 630, T = 18, Hh = 140;
+    text(svg, L, 12, "Monthly revenue", { class: "lbl" });
+    var rMax = Math.max.apply(null, data.map(function (d) { return d.rev; })) * 1.1, slot = (R - L) / n;
+    var xc = function (i) { return L + slot * (i + 0.5); }, yr = function (v) { return T + Hh - Hh * v / rMax; };
+    var done = data.filter(function (d) { return d.complete; });
+    el("path", { d: "M" + xc(0) + "," + yr(0) + " " + done.map(function (d, i) { return "L" + xc(i) + "," + yr(d.rev); }).join(" ") + " L" + xc(done.length - 1) + "," + yr(0) + "Z", fill: C.navy, opacity: 0.08 }, svg);
+    el("polyline", { points: done.map(function (d, i) { return xc(i) + "," + yr(d.rev); }).join(" "), fill: "none", stroke: C.navy, "stroke-width": 2.6 }, svg);
+    el("polyline", { points: data.map(function (d, i) { return xc(i) + "," + yr(d.roll3); }).join(" "), fill: "none", stroke: C.ink2, "stroke-width": 1.2, "stroke-dasharray": "2 4" }, svg);
+    el("line", { x1: xc(n - 2), y1: yr(data[n - 2].rev), x2: xc(n - 1), y2: yr(data[n - 1].rev), stroke: C.amber, "stroke-width": 1.6, "stroke-dasharray": "4 4" }, svg);
+    el("circle", { cx: xc(n - 1), cy: yr(data[n - 1].rev), r: 6, fill: "#fff", stroke: C.amber, "stroke-width": 2.4 }, svg);
+    text(svg, xc(n - 1) - 12, yr(data[n - 1].rev) + 4, "in flight", { "text-anchor": "end", style: "fill:" + C.amber });
+    // exposure split
+    var ex = exposureBridge(EXPOSURE), y2 = 188, x = L, segs = [[EXPOSURE.pending, C.red], [EXPOSURE.submitted, C.amber], [ex.flow, "#64748B"]];
+    text(svg, L, y2 - 6, "Exposure, counted once", { class: "lbl" });
+    segs.forEach(function (s) { var w = (R - L) * s[0] / ex.totalExposure; el("rect", { x: x, y: y2, width: Math.max(1, w - 2), height: 16, rx: 2, fill: s[1] }, svg); x += w; });
+    // idle value by cause
+    var sm = idleSummary(stockData(), 30), causes = Object.keys(sm.byCause).sort(function (a, b) { return sm.byCause[b] - sm.byCause[a]; });
+    var y3 = 240; x = L;
+    text(svg, L, y3 - 6, "Idle stock value by root cause", { class: "lbl" });
+    causes.forEach(function (k) { var w = (R - L) * sm.byCause[k] / sm.idleCapital; el("rect", { x: x, y: y3, width: Math.max(1, w - 2), height: 16, rx: 2, fill: CAUSE_COLOR[k] }, svg); x += w; });
+    var lx = L;
+    causes.slice(0, 4).forEach(function (k) { el("rect", { x: lx, y: y3 + 26, width: 9, height: 9, rx: 2, fill: CAUSE_COLOR[k] }, svg); text(svg, lx + 13, y3 + 34, k); lx += k.length * 5.6 + 30; });
   }
 
   // ---------------------------------------------------------------- 4. tax anti-joins (diagram)
@@ -571,7 +841,7 @@
     });
   }
 
-  var VIZ = { master: vizMaster, reorder: vizReorder, revenue: vizRevenue, tax: vizTax, peerpal: vizPeerPal,
+  var VIZ = { platform: vizPlatform, master: vizMaster, reorder: vizReorder, tax: vizTax, peerpal: vizPeerPal,
               basket: vizBasket, ibr: vizIbr, brand: vizBrand, ukweli: vizUkweli, eo: vizEo };
 
   // ---------------------------------------------------------------- page wiring
@@ -596,7 +866,9 @@
   // Pure logic is exported for the gate tests (node); the browser never sees module.
   if (typeof module !== "undefined" && module.exports) {
     module.exports = { classifySpike: classifySpike, safetyStock: safetyStock, reorderSim: reorderSim,
-                       revenueData: revenueData, basketData: basketData, fee: fee, VIZ: Object.keys(VIZ) };
+                       revenueData: revenueData, basketData: basketData, fee: fee, VIZ: Object.keys(VIZ),
+                       exposureBridge: exposureBridge, EXPOSURE: EXPOSURE, rootCause: rootCause, idleAction: idleAction,
+                       stockData: stockData, idleSummary: idleSummary, paceStatus: paceStatus, reportingData: reportingData, trackAt: trackAt };
   }
   if (typeof document === "undefined") return;
 

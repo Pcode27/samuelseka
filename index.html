@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Samuel Seka · Data and AI engineering</title>
-<meta name="description" content="Data and AI engineering case studies: healthcare inventory, revenue reconciliation, tax compliance queries and guarded language-model systems.">
+<meta name="description" content="Business intelligence and AI engineering case studies: hospital revenue, stock value and reporting, tax compliance queries and guarded language-model systems.">
 <meta name="referrer" content="no-referrer">
 <link rel="stylesheet" href="styles.css">
 <script src="app.js" defer></script>
@@ -15,7 +15,7 @@
   <div class="container">
     <p class="eyebrow">Data and AI engineering</p>
     <h1>Samuel Seka</h1>
-    <p class="positioning">I build analytics and AI systems for hospital groups, pharmacy and retail chains, a tax administration and a mental-health platform. The work lives where data is messy and mistakes are clinical or financial, so models score and code decides.</p>
+    <p class="positioning">I build business intelligence and AI systems for hospital groups, pharmacy and retail chains, a tax administration and a mental-health platform. The data is messy and the mistakes are clinical or financial, so every headline number has a rule behind it, and models score while code decides.</p>
     <nav class="links" aria-label="Contact">
       <a class="link-btn" href="https://github.com/Pcode27">GitHub</a>
       <a class="link-btn" href="mailto:samuelseka27@gmail.com">Email</a>
@@ -24,7 +24,20 @@
 </header>
 
 <main class="container" id="main">
-  <h2 class="section-title">Selected work</h2>
+  <h2 class="section-title">Featured: most recent work</h2>
+  <article class="card featured" data-project="platform">
+    <div class="viz viz-mini" data-viz="platform" data-mini aria-hidden="true"></div>
+    <div class="card-body">
+      <p class="kicker">Business intelligence · Hospital group</p>
+      <h3>Hospital BI platform: revenue, stock value and reporting</h3>
+      <p class="hook">Three dashboards on one warehouse for finance, pharmacy and leadership. Each rule is written so a truncated extract, a double count or a flattering percentage cannot reach the headline.</p>
+      <div class="stats stats-3"><div><b>&lt;75%</b><span>of trailing median flags a partial month</span></div><div><b>1×</b><span>exposure counted once: balance plus flow</span></div><div><b>31</b><span>planted flaws the test suite must catch</span></div></div>
+      <ul class="pills"><li>Python</li><li>Streamlit</li><li>Snowflake SQL</li><li>Stored procedures</li><li>Plotly</li><li>Altair</li></ul>
+      <button class="open" data-open="platform">Open the case study</button>
+    </div>
+  </article>
+
+  <h2 class="section-title section-gap">Analytics and data engineering</h2>
   <div class="grid">
 
     <article class="card" data-project="master">
@@ -49,17 +62,6 @@
       </div>
     </article>
 
-    <article class="card" data-project="revenue">
-      <div class="viz viz-mini" data-viz="revenue" data-mini aria-hidden="true"></div>
-      <div class="card-body">
-        <h3>Revenue-cycle intelligence</h3>
-        <p class="hook">The extract cut the last month short, which reads as a revenue collapse unless the code catches it.</p>
-        <div class="stats"><div><b>&lt;75%</b><span>of trailing median = partial month</span></div><div><b>2</b><span>effects: volume vs intensity</span></div></div>
-        <ul class="pills"><li>Python</li><li>Streamlit</li><li>SQL</li><li>Plotly</li></ul>
-        <button class="open" data-open="revenue">Read case study</button>
-      </div>
-    </article>
-
     <article class="card" data-project="tax">
       <div class="viz viz-mini" data-viz="tax" data-mini aria-hidden="true"></div>
       <div class="card-body">
@@ -68,17 +70,6 @@
         <div class="stats"><div><b>4</b><span>sources reconciled</span></div><div><b>4</b><span>"already settled" anti-joins</span></div></div>
         <ul class="pills"><li>SQL</li><li>Trino</li><li>Lakehouse</li><li>CTEs</li></ul>
         <button class="open" data-open="tax">Read case study</button>
-      </div>
-    </article>
-
-    <article class="card" data-project="peerpal">
-      <div class="viz viz-mini" data-viz="peerpal" data-mini aria-hidden="true"></div>
-      <div class="card-body">
-        <h3>PeerPal safety architecture</h3>
-        <p class="hook">An AI companion that must not miss a crisis, in three languages, even when its classifier is offline.</p>
-        <div class="stats"><div><b>100%</b><span>risk recall, 31-case eval</span></div><div><b>0%</b><span>false alarms</span></div></div>
-        <ul class="pills"><li>Node.js</li><li>PostgreSQL</li><li>LLM classifiers</li><li>node:test</li></ul>
-        <button class="open" data-open="peerpal">Read case study</button>
       </div>
     </article>
 
@@ -104,6 +95,33 @@
       </div>
     </article>
 
+    <article class="card" data-project="eo">
+      <div class="viz viz-mini" data-viz="eo" data-mini aria-hidden="true"></div>
+      <div class="card-body">
+        <h3>Climate exposure and expected loss</h3>
+        <p class="hook">Ten years of reanalysis weather joined to an automotive loss dataset, with five model families compared.</p>
+        <div class="stats"><div><b>0.836</b><span>R², tuned random forest</span></div><div><b>5</b><span>model families</span></div></div>
+        <ul class="pills"><li>Earth Engine</li><li>scikit-learn</li><li>XGBoost</li></ul>
+        <button class="open" data-open="eo">Read case study</button>
+      </div>
+    </article>
+
+  </div>
+
+  <h2 class="section-title section-gap">AI systems with guardrails</h2>
+  <div class="grid">
+
+    <article class="card" data-project="peerpal">
+      <div class="viz viz-mini" data-viz="peerpal" data-mini aria-hidden="true"></div>
+      <div class="card-body">
+        <h3>PeerPal safety architecture</h3>
+        <p class="hook">An AI companion that must not miss a crisis, in three languages, even when its classifier is offline.</p>
+        <div class="stats"><div><b>100%</b><span>risk recall, 31-case eval</span></div><div><b>0%</b><span>false alarms</span></div></div>
+        <ul class="pills"><li>Node.js</li><li>PostgreSQL</li><li>LLM classifiers</li><li>node:test</li></ul>
+        <button class="open" data-open="peerpal">Read case study</button>
+      </div>
+    </article>
+
     <article class="card" data-project="brand">
       <div class="viz viz-mini" data-viz="brand" data-mini aria-hidden="true"></div>
       <div class="card-body">
@@ -126,17 +144,6 @@
       </div>
     </article>
 
-    <article class="card" data-project="eo">
-      <div class="viz viz-mini" data-viz="eo" data-mini aria-hidden="true"></div>
-      <div class="card-body">
-        <h3>Climate exposure and expected loss</h3>
-        <p class="hook">Ten years of reanalysis weather joined to an automotive loss dataset, with five model families compared.</p>
-        <div class="stats"><div><b>0.836</b><span>R², tuned random forest</span></div><div><b>5</b><span>model families</span></div></div>
-        <ul class="pills"><li>Earth Engine</li><li>scikit-learn</li><li>XGBoost</li></ul>
-        <button class="open" data-open="eo">Read case study</button>
-      </div>
-    </article>
-
   </div>
 
   <section class="more">
@@ -152,11 +159,78 @@
 
 <!-- ======================= Case-study dialogs ======================= -->
 
+<dialog id="d-platform" class="case case-wide" aria-labelledby="t-platform">
+  <div class="case-head"><h2 id="t-platform">Hospital BI platform</h2><button class="close" aria-label="Close">×</button></div>
+  <h3>The friction</h3>
+  <p>Finance, pharmacy and leadership at a hospital group each needed numbers they could act on. The warehouse cut the last month short. Receivables and leakage overlapped. Stock existed only as a running balance on dispensing rows. Patient counts came from two systems that disagreed.</p>
+  <figure><div class="viz" data-viz="platform"></div><figcaption>Illustrative synthetic data, in KES, run through ported rules from each module. Switch views; hover any mark for detail.</figcaption></figure>
+  <h3>How it's built</h3>
+  <ul>
+    <li><b>Revenue.</b> The last month is flagged partial on invoice count, and KPIs anchor to the last complete month. Exposure is counted once: receivables (a balance) plus leakage (a flow), with the unknown-payer balance as a subset. Ageing is measured to the data cutoff, so extract lag does not push every claim past 90 days.</li>
+    <li><b>Stock.</b> Each idle SKU gets a root cause and an action by days idle. Seasonal uplift blends a disease calendar with the facility's own index, trusting local data more for each year it covers.</li>
+    <li><b>Reporting.</b> Targets are judged on pace, not percent. Patient counts reconcile the warehouse with a live clinical system so no one is counted twice, and facility names are masked by default.</li>
+    <li>24 characterisation tests pin the counting SQL, and a 31-mutation gate proves the discovery tests fail when a known flaw returns.</li>
+  </ul>
+  <h3>Trade-offs</h3>
+  <p>No unit cost exists in the pipeline, so stock value uses dispensing price. Rolling averages still include the partial month. Some narrative text in the revenue views is typed by hand and should be computed.</p>
+  <details class="logic"><summary>Inspect sanitized logic</summary>
+<pre><code># Revenue: partial month and volume vs intensity
+if len(d) &gt;= 4:
+    trailing_median = d["n_invoices"].shift(1).rolling(3).median()
+    last = d.index[-1]
+    ref, mom = trailing_median.iloc[last], d["n_invoices"].pct_change().iloc[last]
+    if pd.notna(ref) and (d.loc[last, "n_invoices"] &lt; 0.75 * ref or mom &lt; -0.25):
+        d.loc[last, "is_complete"] = False
+d["volume_effect"] = (d["n_invoices"] - prev_n) * prev_avg
+d["intensity_effect"] = (d["avg_invoice"] - prev_avg) * prev_n
+
+# Revenue: exposure, counted once
+@dataclass
+class Exposure:
+    pending: float            # not yet submitted to the payer; includes unknown payer
+    submitted_unpaid: float
+    unknown_pending: float    # subset of pending, never added on top
+    leakage_flows: float      # pharmacy, theatre, credit notes
+
+    @property
+    def recoverable_internal(self):
+        return self.pending + self.leakage_flows
+
+    @property
+    def total_exposure(self):
+        return self.pending + self.submitted_unpaid + self.leakage_flows
+
+# Stock: why is this SKU idle?
+active_days = max(14, 90 - days_idle)
+recent_monthly = qty_last_90d / (active_days / 30.0)
+if smoothed_peak == 0:
+    cause = "Never dispensed"
+elif recent_turnover &gt; 6.0 and days_idle &lt; 90:
+    cause = "Procurement gap"
+elif recent_monthly == 0:
+    cause = "Demand ceased"
+elif recent_monthly &lt; 0.20 * smoothed_peak:
+    cause = "Demand dropped"
+else:
+    cause = "Over-ordered"
+
+# Reporting: pace, not percent
+def status(value, target, rate, need):
+    if target and value &gt;= target:
+        return "met"
+    if rate is None or not target:
+        return None
+    if need is None:
+        return "off"
+    return "on" if rate &gt;= need * 0.95 else ("risk" if rate &gt;= need * 0.7 else "off")</code></pre>
+  </details>
+</dialog>
+
 <dialog id="d-master" class="case" aria-labelledby="t-master">
   <div class="case-head"><h2 id="t-master">Cross-facility product master</h2><button class="close" aria-label="Close">×</button></div>
   <h3>The friction</h3>
   <p>Four hospital facilities kept separate product catalogues. One tablet appeared under a brand name, a generic name and a misspelling, so cross-site reports either split it or failed to join it.</p>
-  <h3>Architecture and logic</h3>
+  <h3>How it's built</h3>
   <ul>
     <li>Flatten JSON product events and keep the latest version per product with <code>QUALIFY ROW_NUMBER()</code>.</li>
     <li>Normalise names, then match to a generic name in ranked steps: a ~600-entry brand dictionary (85), generic name first (95), generic name anywhere (80).</li>
@@ -164,7 +238,7 @@
     <li>A validation report requires zero non-combination duplicates on every run.</li>
   </ul>
   <figure><div class="viz" data-viz="master"></div><figcaption>Real counts from the pipeline's committed output. Hover a bar for detail.</figcaption></figure>
-  <h3>Known trade-offs</h3>
+  <h3>Trade-offs</h3>
   <p>Most rows stay unmapped on purpose: the catalogues mix medicines with lab supplies and equipment, and a wrong merge is worse than a gap. Combination products collapse to their first ingredient and are flagged for review.</p>
   <details class="logic"><summary>Inspect sanitized logic</summary>
 <pre><code>def match_generic(name_norm):
@@ -187,7 +261,7 @@
   <div class="case-head"><h2 id="t-reorder">Hospital pharmacy reorder engine</h2><button class="close" aria-label="Close">×</button></div>
   <h3>The friction</h3>
   <p>No receipts table, so supplier lead time was never recorded. No unit cost. Drugs already at zero got a demand of zero from short windows, which is exactly backwards.</p>
-  <h3>Architecture and logic</h3>
+  <h3>How it's built</h3>
   <ul>
     <li>Lead time inferred from upward jumps in stock on hand, kept between 1 and 180 days.</li>
     <li>Safety stock combines demand and lead-time variability; reorder point = demand over lead time + safety stock.</li>
@@ -195,7 +269,7 @@
     <li>LLM briefings may only use numbers the engine computed, with a rule-based fallback.</li>
   </ul>
   <figure><div class="viz" data-viz="reorder"></div><figcaption>Illustrative synthetic data run through the project's classifier and reorder-point formula. Switch scenarios to see the reorder point react, or not.</figcaption></figure>
-  <h3>Known trade-offs</h3>
+  <h3>Trade-offs</h3>
   <p>Value figures use dispensing value, not purchase cost. A delivery that lands during heavy dispensing can hide inside the stock curve and skew lead time.</p>
   <details class="logic"><summary>Inspect sanitized logic</summary>
 <pre><code>def safety_stock(demand_std, lt_mean, lt_std=0.0, avg_demand=0.0, z=1.645):
@@ -222,42 +296,12 @@ def classify_spike(recent, baseline_avg, direction):
   </details>
 </dialog>
 
-<dialog id="d-revenue" class="case" aria-labelledby="t-revenue">
-  <div class="case-head"><h2 id="t-revenue">Revenue-cycle intelligence</h2><button class="close" aria-label="Close">×</button></div>
-  <h3>The friction</h3>
-  <p>Finance leadership needed to know where billed revenue was stuck. The reporting layer lagged, the payment feed had gaps, and the last month was always truncated by the extract.</p>
-  <h3>Architecture and logic</h3>
-  <ul>
-    <li>The last month is partial if invoices fall under 75% of the trailing three-month median or drop more than 25% month on month. KPIs anchor to the last complete month.</li>
-    <li>Each month's change splits into volume (count change at prior value) and intensity (value change at prior count).</li>
-    <li>Receivables (a balance) and leakage (a flow) are kept apart, fixing an earlier double count.</li>
-    <li>Data caveats are shown inside the dashboard, not buried in notes.</li>
-  </ul>
-  <figure><div class="viz" data-viz="revenue"></div><figcaption>Illustrative synthetic months run through the project's partial-month rule and decomposition. Toggle the rule to see the false collapse return.</figcaption></figure>
-  <h3>Known trade-offs</h3>
-  <p>No collection-rate KPI was shipped because the payment feed had a known gap. Ageing is anchored to the data cutoff, so it is only as fresh as the nightly load.</p>
-  <details class="logic"><summary>Inspect sanitized logic</summary>
-<pre><code>def enrich_monthly(d):
-    d["is_complete"] = True
-    if len(d) &gt;= 4:
-        trailing_median = d["n_invoices"].shift(1).rolling(3).median()
-        last = d.index[-1]
-        ref = trailing_median.iloc[last]
-        mom = d["n_invoices"].pct_change().iloc[last]
-        if pd.notna(ref) and (d.loc[last, "n_invoices"] &lt; 0.75 * ref or mom &lt; -0.25):
-            d.loc[last, "is_complete"] = False
-    prev_n, prev_avg = d["n_invoices"].shift(1), d["avg_invoice"].shift(1)
-    d["volume_effect"] = (d["n_invoices"] - prev_n) * prev_avg
-    d["intensity_effect"] = (d["avg_invoice"] - prev_avg) * prev_n
-    return d</code></pre>
-  </details>
-</dialog>
 
 <dialog id="d-tax" class="case" aria-labelledby="t-tax">
   <div class="case-head"><h2 id="t-tax">Tax compliance reconciliation</h2><button class="close" aria-label="Close">×</button></div>
   <h3>The friction</h3>
   <p>The same activity is reported as sales, as turnover, on other taxpayers' purchase returns and as e-invoices. Gaps suggest under-declaration, but many are already settled by a payment, a voucher or an upheld objection.</p>
-  <h3>Architecture and logic</h3>
+  <h3>How it's built</h3>
   <ul>
     <li>Four sources aggregated in separate CTEs and aligned to each entity's own accounting period with range joins.</li>
     <li>LEFT JOINs on purpose: an inner join had silently dropped entities with no third-party data.</li>
@@ -265,7 +309,7 @@ def classify_spike(recent, baseline_avg, direction):
     <li>Four <code>NOT EXISTS</code> anti-joins remove anything settled for the same entity, obligation and exact period.</li>
   </ul>
   <figure><div class="viz" data-viz="tax"></div><figcaption>Query flow. Click a filter to switch it off and see what would reach officers. Counts are illustrative.</figcaption></figure>
-  <h3>Known trade-offs</h3>
+  <h3>Trade-offs</h3>
   <p>Matching on exact period boundaries misses a payment booked against a slightly different period. Column names drifted between source versions and had to be handled query by query.</p>
   <details class="logic"><summary>Inspect sanitized logic</summary>
 <pre><code>SELECT a.*
@@ -297,7 +341,7 @@ WHERE a.status = 'APPROVED'
   <div class="case-head"><h2 id="t-peerpal">PeerPal safety architecture</h2><button class="close" aria-label="Close">×</button></div>
   <h3>The friction</h3>
   <p>PeerPal is an anonymous mental-health platform. Users write in English, Swahili, Sheng and mixtures of them, often describing risk indirectly, while many alarming phrases are figures of speech.</p>
-  <h3>Architecture and logic</h3>
+  <h3>How it's built</h3>
   <ul>
     <li>Three detectors run in parallel: keywords, an LLM risk classifier over six turns, and a conversational detector.</li>
     <li>A deterministic resolver: CRITICAL from any source wins, ties go to keywords, and if both risk sources are down the result is ELEVATED.</li>
@@ -305,7 +349,7 @@ WHERE a.status = 'APPROVED'
     <li>Replies are checked for length and prohibited content and rejected if over 40% would be stripped.</li>
   </ul>
   <figure><div class="viz" data-viz="peerpal"></div><figcaption>Decision flow and the logged eval run (31 live cases) against the thresholds in code. Switch scenarios to trace each path, including the fail-closed one.</figcaption></figure>
-  <h3>Known trade-offs</h3>
+  <h3>Trade-offs</h3>
   <p>31 cases is a small set, and the thresholds are marked in code as defaults awaiting clinical calibration. Failing closed means more escalations when the provider is down.</p>
   <details class="logic"><summary>Inspect sanitized logic</summary>
 <pre><code>const SEVERITY = { ABSENT: 0, PRESENT: 1, ELEVATED: 2, CRITICAL: 3 };
@@ -328,7 +372,7 @@ function resolveRisk(keyword, contextual) {
   <div class="case-head"><h2 id="t-basket">Retail basket and stock risk</h2><button class="close" aria-label="Close">×</button></div>
   <h3>The friction</h3>
   <p>A multi-store retailer wanted cross-sell pairs. Line items repeated within sales, non-product lines shared the table, and some suggested partners were close to stocking out.</p>
-  <h3>Architecture and logic</h3>
+  <h3>How it's built</h3>
   <ul>
     <li>A self-join on basket within each store counts each unordered pair once.</li>
     <li>Each pair gets P(B|A), uplift P(B|A) − P(B) and lift; it needs at least 5 shared baskets and lift above 1.2.</li>
@@ -336,7 +380,7 @@ function resolveRisk(keyword, contextual) {
     <li>Pairs whose second product is critical or out are hidden from recommendations.</li>
   </ul>
   <figure><div class="viz" data-viz="basket"></div><figcaption>Illustrative synthetic pairs. Each dot is a pair; hover for detail and toggle the stock-risk filter.</figcaption></figure>
-  <h3>Known trade-offs</h3>
+  <h3>Trade-offs</h3>
   <p>The revenue opportunity per pair rests on a fixed conversion assumption, kept as a named constant. Taking absolute stock values hides negative balances.</p>
   <details class="logic"><summary>Inspect sanitized logic</summary>
 <pre><code>WITH cooccurrence AS (
@@ -363,7 +407,7 @@ WHERE (c.both_n * 1.0 / fa.n) / NULLIF(fb.p, 0) &gt; 1.2;</code></pre>
   <div class="case-head"><h2 id="t-ibr">Dead stock and branch rebalancing</h2><button class="close" aria-label="Close">×</button></div>
   <h3>The friction</h3>
   <p>A retail pharmacy chain needed to decide, per frozen item, whether to transfer, discount or leave it. No sales history was available, so the engine runs on seeded simulated sales over the chain's real public catalogue.</p>
-  <h3>Architecture and logic</h3>
+  <h3>How it's built</h3>
   <ul>
     <li>Staleness thresholds differ by category: medicines go dead at 90 days, cosmetics at 60, general goods at 45.</li>
     <li>Transfer only to a fast, non-slowing branch, with shelf life left and a positive saving after a stepped fee by distance.</li>
@@ -371,7 +415,7 @@ WHERE (c.both_n * 1.0 / fa.n) / NULLIF(fb.p, 0) &gt; 1.2;</code></pre>
     <li>Price matching in three layers: brand-scoped fuzzy match, brand plus pack size, then category benchmark.</li>
   </ul>
   <figure><div class="viz" data-viz="ibr"></div><figcaption>The stepped transfer fee by distance from the code, in relative units. Move the slider to see which transfers clear the fee.</figcaption></figure>
-  <h3>Known trade-offs</h3>
+  <h3>Trade-offs</h3>
   <p>Every value figure comes from simulated demand, so outcomes are illustrative until a sales feed is connected. The markdown export and pricing function use different formulas and need one shared helper.</p>
 </dialog>
 
@@ -379,7 +423,7 @@ WHERE (c.both_n * 1.0 / fa.n) / NULLIF(fb.p, 0) &gt; 1.2;</code></pre>
   <div class="case-head"><h2 id="t-brand">PeerPal character brand checks</h2><button class="close" aria-label="Close">×</button></div>
   <h3>The friction</h3>
   <p>PeerPal needed a cast of illustrated characters and animated breathing exercises held to a strict brand. AI image generation was ruled out for final art, and a model's judgement can drift between runs.</p>
-  <h3>Architecture and logic</h3>
+  <h3>How it's built</h3>
   <ul>
     <li>Canon is hand-authored SVG. A validator rejects scripts, external references, raster images, gradients and off-palette fills.</li>
     <li>Silhouette checks: overlap with the inscribed ellipse flags a generic blob; every pair is compared plain and mirrored.</li>
@@ -387,7 +431,7 @@ WHERE (c.both_n * 1.0 / fa.n) / NULLIF(fb.p, 0) &gt; 1.2;</code></pre>
     <li>Rendering is deterministic: Python poses, headless Chrome paints, NumPy adds grain, ffmpeg encodes.</li>
   </ul>
   <figure><div class="viz" data-viz="brand"></div><figcaption>Calibration values from the design-token file against the blob threshold, plus the judge eval.</figcaption></figure>
-  <h3>Known trade-offs</h3>
+  <h3>Trade-offs</h3>
   <p>Geometry cannot see "generic": a blob with stick arms passes, which is why the judge exists. Frame hashes are only stable within one browser version.</p>
   <details class="logic"><summary>Inspect sanitized logic</summary>
 <pre><code>def pairwise_similarity(a, b):
@@ -402,7 +446,7 @@ WHERE (c.both_n * 1.0 / fa.n) / NULLIF(fb.p, 0) &gt; 1.2;</code></pre>
   <div class="case-head"><h2 id="t-ukweli">Ukweli Lens claim checker</h2><button class="close" aria-label="Close">×</button></div>
   <h3>The friction</h3>
   <p>Claims about gender-based violence and incitement circulate in English, Kiswahili and Sheng. Public policy documents hold the evidence, but rarely in the claim's own words.</p>
-  <h3>Architecture and logic</h3>
+  <h3>How it's built</h3>
   <ul>
     <li>Documents chunked at 1,000 characters with 200 overlap into a cosine-distance vector store; each claim retrieves three chunks.</li>
     <li>A weak best match triggers web search restricted to government and fact-checking domains, retried with extracted names and numbers, then a translation.</li>
@@ -410,7 +454,7 @@ WHERE (c.both_n * 1.0 / fa.n) / NULLIF(fb.p, 0) &gt; 1.2;</code></pre>
     <li>A harm lexicon lowers confidence without changing the verdict.</li>
   </ul>
   <figure><div class="viz" data-viz="ukweli"></div><figcaption>Request flow. Toggle a weak match to see the fallback path.</figcaption></figure>
-  <h3>Known trade-offs</h3>
+  <h3>Trade-offs</h3>
   <p>The index and the queries use different embedding models, so distances are not comparable; the fix is one shared model constant and a re-index. There is no test suite yet.</p>
   <p><a href="https://github.com/Pcode27/Ukweli_Lens">Source on GitHub</a></p>
 </dialog>
@@ -419,14 +463,14 @@ WHERE (c.both_n * 1.0 / fa.n) / NULLIF(fb.p, 0) &gt; 1.2;</code></pre>
   <div class="case-head"><h2 id="t-eo">Climate exposure and expected loss</h2><button class="close" aria-label="Close">×</button></div>
   <h3>The friction</h3>
   <p>Estimating expected loss for an automotive site near Nairobi from weather exposure, using daily climate data that has to be pulled, converted and joined first.</p>
-  <h3>Architecture and logic</h3>
+  <h3>How it's built</h3>
   <ul>
     <li>Daily ERA5-Land temperature and precipitation via Google Earth Engine, 2015 to 2025, converted to °C and mm.</li>
     <li>Joined to an automotive loss dataset with one-hot vehicle type and risk flags.</li>
     <li>Random forest, gradient boosting, XGBoost, linear regression and SVR compared on a 30% hold-out, with grid search.</li>
   </ul>
   <figure><div class="viz" data-viz="eo"></div><figcaption>R² as printed in the notebook. Hover for RMSE.</figcaption></figure>
-  <h3>Known trade-offs</h3>
+  <h3>Trade-offs</h3>
   <p>The notebook's own README names both: a random rather than chronological split, and a base-loss feature that may leak the target.</p>
   <p><a href="https://github.com/Pcode27/Predictive-Earth-Observation-For-Resilient-Automotive-Manufacturing-Dealership">Source on GitHub</a></p>
 </dialog>

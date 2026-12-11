@@ -185,7 +185,7 @@ class LiveSiteTests(unittest.TestCase):
         html = (ROOT / "index.html").read_text(encoding="utf-8")
         js = (ROOT / "app.js").read_text(encoding="utf-8")
         known = set(re.findall(r"(\w+): viz\w+", js[js.index("var VIZ = {"):]))
-        cards = re.findall(r'<article class="card" data-project="([a-z]+)">', html)
+        cards = re.findall(r'<article class="card(?: featured)?" data-project="([a-z]+)">', html)
         self.assertEqual(len(cards), 10)
         for c in cards:
             self.assertIn(f'data-viz="{c}" data-mini', html, c)
@@ -236,7 +236,22 @@ console.log(JSON.stringify({
         m.classifySpike([60,60,60,60,60,60,60,20,20,20,20,20,20,20], 20),
         m.classifySpike([20,20], 20)],
   ss: [m.safetyStock(4, 14, 0, 20), m.safetyStock(4, 14, 3, 20)],
-  viz: m.VIZ
+  viz: m.VIZ,
+  ex: m.exposureBridge({pending: 60, submitted: 40, unknown: 8, unknownPending: 8, pharmacy: 5, theatre: 1, credit: 1}),
+  rc: [m.rootCause({peak: 0, recentQty: 0, recentItr: 0, daysIdle: 200, soh: 10}),
+       m.rootCause({peak: 100, recentQty: 80, recentItr: 8, daysIdle: 30, soh: 50}),
+       m.rootCause({peak: 100, recentQty: 80, recentItr: 8, daysIdle: 30, soh: 5000}),
+       m.rootCause({peak: 100, recentQty: 0, recentItr: 0, daysIdle: 120, soh: 50}),
+       m.rootCause({peak: 100, recentQty: 10, recentItr: 1, daysIdle: 30, soh: 50}),
+       m.rootCause({peak: 100, recentQty: 60, recentItr: 1, daysIdle: 30, soh: 50}),
+       m.rootCause({noHistory: true, daysIdle: 800, soh: 5})].map(r => r.cause),
+  mtc: m.rootCause({peak: 100, recentQty: 60, recentItr: 1, daysIdle: 30, soh: 60}).monthsToClear,
+  act: [10, 59, 60, 90, 179, 180].map(m.idleAction),
+  idle: (() => { const sk = m.stockData(); return [14, 30, 60, 90].map(t => m.idleSummary(sk, t)); })(),
+  deadCauses: [...new Set(m.stockData().filter(s => s.daysIdle >= 90).map(s => s.cause))].sort(),
+  pace: [m.paceStatus(10, 10, null, null), m.paceStatus(5, 10, null, 1), m.paceStatus(5, 10, 1, null),
+         m.paceStatus(5, 10, 0.95, 1), m.paceStatus(5, 10, 0.94, 1), m.paceStatus(5, 10, 0.7, 1), m.paceStatus(5, 10, 0.69, 1)],
+  track: m.trackAt({target: 100, s: [10, 20, 30, 40, 50, 60]}, 6)
 }));
 """
         out = subprocess.run(["node", "-e", script, str(ROOT / "app.js")], capture_output=True, text=True, check=True).stdout
@@ -269,6 +284,45 @@ console.log(JSON.stringify({
         import math
         self.assertAlmostEqual(self.r["ss"][0], 1.645 * 4 * math.sqrt(14), places=6)
         self.assertAlmostEqual(self.r["ss"][1], 1.645 * math.sqrt(14 * 16 + 400 * 9), places=6)
+
+    def test_exposure_counts_unknown_payer_once(self):
+        ex = self.r["ex"]
+        self.assertEqual(ex["totalAr"], 100)
+        self.assertEqual(ex["totalExposure"], 107)          # balance + flow, unknown not added
+        self.assertEqual(ex["recoverableInternal"], 67)     # pending + flow
+        self.assertEqual(ex["attributedPending"], 52)
+        self.assertEqual(ex["doubleCounted"] - ex["totalExposure"], 8)
+
+    def test_root_cause_rules_in_source_order(self):
+        self.assertEqual(self.r["rc"], ["Never dispensed", "Procurement gap", "Over-ordered", "Demand ceased",
+                                        "Demand dropped", "Over-ordered", "Dormant"])
+        # 60 units over max(14, 90-30)=60 active days -> 30/month; 60 on hand clears in 2 months
+        self.assertAlmostEqual(self.r["mtc"], 2.0)
+
+    def test_idle_actions_by_days(self):
+        self.assertEqual(self.r["act"], ["Monitor", "Monitor", "Reduce next order", "Return to supplier",
+                                         "Return to supplier", "Write off / return"])
+
+    def test_idle_summary_threshold_behaviour(self):
+        idle = self.r["idle"]
+        caps = [round(x["idleCapital"], 6) for x in idle]
+        self.assertEqual(caps, sorted(caps, reverse=True))       # raising the threshold never adds capital
+        self.assertTrue(all(x["dead"] == idle[0]["dead"] for x in idle))  # dead set does not depend on slider
+        self.assertEqual(idle[3]["slow"], 0)
+        for x in idle:
+            self.assertAlmostEqual(sum(x["byCause"].values()), x["idleCapital"], places=6)
+
+    def test_ninety_day_idle_can_only_be_ceased_dormant_or_never(self):
+        self.assertTrue(set(self.r["deadCauses"]) <= {"Demand ceased", "Dormant", "Never dispensed"}, self.r["deadCauses"])
+
+    def test_pace_status_thresholds(self):
+        self.assertEqual(self.r["pace"], ["met", None, "off", "on", "risk", "risk", "off"])
+
+    def test_track_uses_last_four_weekly_gains(self):
+        t = self.r["track"]
+        self.assertEqual(t["rate"], 10)                 # (60 - 20) / 4
+        self.assertAlmostEqual(t["need"], 40 / 7)       # 13 - 6 weeks left
+        self.assertEqual(t["status"], "on")
 
     def test_all_ten_charts_registered(self):
         self.assertEqual(len(self.r["viz"]), 10)
