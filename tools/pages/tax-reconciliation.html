@@ -1,0 +1,69 @@
+  <article class="prose">
+    <h2>Context</h2>
+    <p>A national tax administration's analytics unit selects businesses for audit, compliance follow-up and debt enforcement. I wrote queries that turn several separate tax systems into ranked case lists, each with an estimate of the tax at stake, for three kinds of risk:</p>
+    <ul>
+      <li>sales declared for VAT that are higher than the turnover on the income tax return</li>
+      <li>income shown on withholding certificates (tax deducted by the business's customers) that is higher than the income declared</li>
+      <li>returns filed with tax due that were never paid or offset, while the business still shows cash coming in</li>
+    </ul>
+
+    <h2>The problem</h2>
+    <p>The same business reports through many channels: monthly VAT returns, an annual income tax return with a profit and loss statement, the electronic invoices it issues, the purchase records its customers file naming it as a supplier, withholding certificates, and its payments, credits and objections.</p>
+    <p>These sources disagree in shape. VAT is monthly; income tax follows the business's own accounting year, which may not match the calendar. They use different IDs and different status flags (active, approved, nil return, amended). Joining them naively double-counts or shifts amounts into the wrong year. Worse, a business that already paid or won an objection still shows a gap, and flagging it wastes an officer's day and the taxpayer's goodwill.</p>
+
+    <h2>How it works</h2>
+    <ol>
+      <li><strong>Three independent views of sales.</strong> VAT-declared sales are compared with income tax turnover, with what customers say they bought from the business, and with the business's own e-invoices. A gap that shows up in more than one view is much harder to explain away.</li>
+      <li><strong>Anchor on the business's own accounting year.</strong> VAT returns must start and end inside the income tax period, and e-invoices must be dated inside it. This fixed the false gaps that appeared for businesses whose year does not end in December.</li>
+      <li><strong>Count only real returns.</strong> Only active, approved, non-nil returns of the relevant tax type are used, so superseded and empty filings do not inflate either side.</li>
+      <li><strong>Keep missing sources visible.</strong> Joins are left joins, with filters placed inside the join condition. An earlier version had a filter in the wrong place, which silently turned the join into an inner join and dropped every business with no customer-side data. Missing values now show as zero instead.</li>
+      <li><strong>Remove everything already settled.</strong> Before a liability becomes a case, four exclusion checks remove it if the same business, tax type and exact period has a confirmed payment, an overpayment applied to it, a credit applied to it, or an objection that was approved.</li>
+      <li><strong>Only confirmed money counts.</strong> Payments and withholding certificates are used only once they are reconciled, so an unconfirmed payment cannot clear a case or inflate income.</li>
+      <li><strong>Size and route each case.</strong> The estimated tax at stake is 30% of the gap. Gaps of 1,000 or less and liabilities under 1,000 are dropped as noise. Each case is tagged by taxpayer office (large and medium versus small) and by whether the business has been registered for 24 months or more, which decides which team handles it.</li>
+    </ol>
+    <figure>
+      <div class="viz" data-viz="tax"></div>
+      <figcaption>The flow from filed liabilities to cases. Click an exclusion to switch it off and see what would reach officers without it. Counts are illustrative.</figcaption>
+    </figure>
+
+    <h2>Results</h2>
+    <p>The queries produced case lists for the risk team; the case counts and amounts belong to the tax administration and are not shown here. What the work itself contains:</p>
+    <div class="numbers">
+      <div><b>3</b><span>independent cross-checks on declared sales</span></div>
+      <div><b>4</b><span>kinds of settlement removed before a case is raised</span></div>
+      <div><b>16</b><span>queries, from first prototype to final version</span></div>
+    </div>
+
+    <h2>Trade-offs and what I would do next</h2>
+    <ul>
+      <li><strong>The 30% estimate is applied to a sales gap, not to profit</strong>, so it is an upper bound. It ranks cases well but should not be quoted as money owed.</li>
+      <li><strong>Exact period matching is strict.</strong> A payment booked against a slightly different period will not clear a case. That errs towards flagging, which an officer then resolves.</li>
+      <li><strong>The work grew query by query</strong>, so some definitions drifted: the list of taxpayer offices differs between queries, and one column name in the later version no longer describes what it sums. I would consolidate them into one shared set of definitions, with tests on a small synthetic set of taxpayers.</li>
+      <li><strong>Amended returns can produce more than one turnover row per year</strong> in the latest version. Keeping only the latest amendment per year is the fix.</li>
+    </ul>
+
+    <details class="logic"><summary>Inspect sanitized logic: removing settled liabilities</summary>
+<pre><code>SELECT a.*
+FROM assessments a
+WHERE a.status = 'APPROVED'
+  AND a.net_amount &gt;= :materiality
+  AND NOT EXISTS (SELECT 1 FROM payments p
+        JOIN payment_lines pl ON pl.payment_id = p.payment_id
+        WHERE p.is_reconciled AND p.entity_id = a.entity_id
+          AND pl.obligation_id = a.obligation_id
+          AND pl.period_start = a.period_start AND pl.period_end = a.period_end)
+  AND NOT EXISTS (SELECT 1 FROM overpayment_adjustments o
+        WHERE o.is_active AND o.entity_id = a.entity_id
+          AND o.obligation_id = a.obligation_id
+          AND o.period_start = a.period_start AND o.period_end = a.period_end)
+  AND NOT EXISTS (SELECT 1 FROM credit_adjustments c
+        WHERE c.is_active AND c.entity_id = a.entity_id
+          AND c.obligation_id = a.obligation_id
+          AND c.period_start = a.period_start AND c.period_end = a.period_end)
+  AND NOT EXISTS (SELECT 1 FROM objections ob
+        JOIN workflow_steps ws ON ws.case_ref = ob.case_ref
+        WHERE ob.entity_id = a.entity_id AND ob.obligation_id = a.obligation_id
+          AND ob.period_start = a.period_start AND ob.period_end = a.period_end
+          AND ws.action = 'OBJECTION_APPROVED');</code></pre>
+    </details>
+  </article>

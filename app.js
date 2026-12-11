@@ -107,9 +107,9 @@
   // ---------------------------------------------------------------- 1. product master (real counts)
   function vizMaster(c, mini) {
     var W = 640, H = mini ? 130 : 300;
-    var svg = root(c, W, H, "Funnel from 17,086 raw product rows to 2,919 mapped rows to 1,680 canonical products");
+    var svg = root(c, W, H, "Funnel from 17,086 product rows to 2,919 mapped rows to 1,680 canonical products");
     var stages = [
-      { k: "Raw facility product rows", v: 17086, tip: "<b>17,086</b> product rows across four facilities after per-facility de-duplication" },
+      { k: "Product rows, four facilities", v: 17086, tip: "<b>17,086</b> product rows across four facilities after per-facility de-duplication" },
       { k: "Rows mapped to a generic name", v: 2919, tip: "<b>2,919</b> rows matched by brand dictionary, generic-first or generic-contains rules" },
       { k: "Canonical products", v: 1680, tip: "<b>1,680</b> distinct (generic name, strength, form) products" }
     ];
@@ -143,93 +143,8 @@
     });
   }
 
-  // ---------------------------------------------------------------- 2. reorder engine (illustrative)
-  var Z95 = 1.645, LT = 14, LT_SD = 3;
-  function classifySpike(recent, baselineAvg) { // direction UP, ported from the project
-    if (recent.length < 3 || baselineAvg <= 0) return "SUSTAINED";
-    var n = recent.length, meanQ = mean(recent) || 1, peak = Math.max.apply(null, recent);
-    var tail = n >= 4 ? mean(recent.slice(-4)) : meanQ;
-    var first = mean(recent.slice(0, n >> 1)), second = mean(recent.slice(n >> 1));
-    if (peak / meanQ >= 3.0 && tail <= baselineAvg * 1.5) return "TRANSIENT";
-    if (first > 0 && second < first * 0.70) return "DECLINING";
-    return "SUSTAINED";
-  }
-  function safetyStock(sdD, ltMean, ltSd, avgD) {
-    var lt = Math.max(1, ltMean);
-    if (ltSd > 0 && avgD > 0) return Math.max(0, Z95 * Math.sqrt(lt * sdD * sdD + avgD * avgD * ltSd * ltSd));
-    return Math.max(0, Z95 * sdD * Math.sqrt(lt));
-  }
-  function reorderSim(scenario) {
-    var rng = mulberry32(7), N = 120, d = [];
-    for (var i = 0; i < N; i++) d.push(Math.max(0, Math.round(20 + 4 * normal(rng))));
-    if (scenario === "transient") d[110] = 160;
-    else for (var j = 100; j < N; j++) d[j] = Math.round(d[j] * 1.9);
-    var winStart = N - 14, base = d.slice(winStart - 90, winStart), recent = d.slice(winStart);
-    var bAvg = mean(base), bSd = std(base), z = (mean(recent) - bAvg) / (bSd || 1);
-    var label = classifySpike(recent, bAvg);
-    var rate = label === "SUSTAINED" ? mean(recent) : bAvg;
-    var sd = label === "SUSTAINED" ? std(recent) : bSd;
-    var ropBase = bAvg * LT + safetyStock(bSd, LT, LT_SD, bAvg);
-    var ropNew = rate * LT + safetyStock(sd, LT, LT_SD, rate);
-    // stock simulation: order (30 + LT) days of cover when stock crosses the reorder point
-    var stock = [], rop = [], s = 640, due = -1, qty = 0;
-    for (var t = 0; t < N; t++) {
-      var r = t >= winStart ? ropNew : ropBase, rt = t >= winStart ? rate : bAvg;
-      if (t === due) { s += qty; due = -1; }
-      s = Math.max(0, s - d[t]);
-      if (s <= r && due < 0) { qty = Math.round((30 + LT) * rt - s); due = t + LT; }
-      stock.push(s); rop.push(r);
-    }
-    return { d: d, stock: stock, rop: rop, label: label, z: z, bAvg: bAvg, rate: rate, ropBase: ropBase, ropNew: ropNew, winStart: winStart };
-  }
-  function vizReorder(c, mini) {
-    var state = "transient", W = 640, H = mini ? 132 : 330;
-    var bar = mini ? null : controls(c), holder = html("div", {}, c), read = mini ? null : html("p", { class: "readout" }, c);
-    if (bar) toggleGroup(bar, [{ label: "1-day transient spike", value: "transient" }, { label: "Sustained demand shift", value: "sustained" }], state, function (v) { state = v; draw(); });
-    function draw() {
-      holder.innerHTML = "";
-      var m = reorderSim(mini ? "sustained" : state);
-      var svg = root(holder, W, H, "Daily stock on hand with reorder point and daily demand");
-      var L = mini ? 4 : 44, R = W - (mini ? 4 : 10), N = m.d.length;
-      var x = function (i) { return L + (R - L) * i / (N - 1); };
-      var topH = mini ? 80 : 190, topY = 8, botY = topY + topH + (mini ? 6 : 26), botH = H - botY - (mini ? 2 : 22);
-      var sMax = Math.max(Math.max.apply(null, m.stock), m.ropNew) * 1.08;
-      var ys = function (v) { return topY + topH - topH * v / sMax; };
-      var dMax = Math.max.apply(null, m.d) * 1.05, yd = function (v) { return botY + botH - botH * v / dMax; };
-      if (!mini) {
-        [0, 0.5, 1].forEach(function (f) { var v = sMax * f; el("line", { x1: L, x2: R, y1: ys(v), y2: ys(v), class: "gridline" }, svg); text(svg, L - 6, ys(v) + 4, fmt(v), { "text-anchor": "end" }); });
-        el("rect", { x: x(m.winStart), y: topY, width: R - x(m.winStart), height: H - topY - 20, fill: C.amberSoft, opacity: 0.45 }, svg);
-        text(svg, x(m.winStart) + 4, topY + 12, "last 14 days", { style: "fill:" + C.amber });
-        text(svg, L, H - 4, "day 1"); text(svg, R, H - 4, "day " + N, { "text-anchor": "end" });
-        text(svg, L - 6, botY + 10, "demand", { "text-anchor": "end" });
-      }
-      var pts = m.stock.map(function (v, i) { return x(i) + "," + ys(v); }).join(" ");
-      el("polyline", { points: pts, fill: "none", stroke: C.navy, "stroke-width": 2 }, svg);
-      var rp = m.rop.map(function (v, i) { return x(i) + "," + ys(v); }).join(" ");
-      el("polyline", { points: rp, fill: "none", stroke: C.amber, "stroke-width": 1.6, "stroke-dasharray": "5 4" }, svg);
-      if (!mini) {
-        text(svg, R - 2, ys(m.ropNew) - 6, "reorder point", { "text-anchor": "end", style: "fill:" + C.amber });
-        text(svg, x(4), ys(m.stock[4]) - 8, "stock on hand", { style: "fill:" + C.navy });
-      }
-      var bw = Math.max(1, (R - L) / N - 1);
-      m.d.forEach(function (v, i) {
-        var scen = mini ? "sustained" : state, spike = scen === "sustained" ? i >= 100 : v > 60;
-        el("rect", { x: x(i) - bw / 2, y: yd(v), width: bw, height: botY + botH - yd(v), fill: spike ? C.amber : C.line,
-          "data-tip": mini ? null : "Day " + (i + 1) + ": " + v + " units dispensed<br>stock " + fmt(m.stock[i]) + ", reorder point " + fmt(m.rop[i]) }, svg);
-      });
-      if (read) {
-        read.innerHTML = "Anomaly flagged (z = " + fmt(m.z, 1) + ", rule z ≥ 2.0). Classifier: <b>" + m.label + "</b>. Ordering rate " +
-          (m.label === "SUSTAINED" ? "moves to <b>" + fmt(m.rate, 1) + "/day</b>" : "stays at baseline <b>" + fmt(m.rate, 1) + "/day</b>") +
-          "; reorder point " + fmt(m.ropBase) + " → <b>" + fmt(m.ropNew) + "</b>.";
-      }
-    }
-    draw();
-  }
+  // ---------------------------------------------------------------- 3. hospital revenue (illustrative)
 
-  // ---------------------------------------------------------------- 3. hospital BI platform (illustrative)
-  // Three modules on one warehouse. Every view runs a port of the module's own rule on seeded synthetic data.
-
-  // Revenue: monthly invoices with the extract cutting the last month short (KES thousands per invoice).
   function revenueData() {
     var rng = mulberry32(11), months = [], n = 640, avg = 18.0;
     var names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb"];
@@ -251,7 +166,6 @@
     if (months[last].n < 0.75 * ref || mom < -0.25) months[last].complete = false;
     return months;
   }
-
   // Exposure counted once: open receivables are a balance, leakage is a flow, unknown payer is a subset.
   function exposureBridge(e) {
     var flow = e.pharmacy + e.theatre + e.credit;
@@ -261,56 +175,6 @@
   }
   // KES millions, synthetic. Shares follow the split the module documents, not its amounts.
   var EXPOSURE = { pending: 24.4, submitted: 15.6, unknown: 3.1, unknownPending: 3.1, pharmacy: 2.2, theatre: 0.28, credit: 0.32 };
-
-  // Stock: idle-stock root cause, ported rule for rule.
-  function rootCause(s) {
-    if (s.noHistory) return { cause: s.daysIdle > 730 ? "Dormant" : "No history", monthsToClear: null };
-    var rm = s.recentQty / (Math.max(14, 90 - s.daysIdle) / 30), cause;
-    if (s.peak === 0) cause = "Never dispensed";
-    else if (s.recentItr > 6 && s.daysIdle < 90) cause = "Procurement gap";
-    else if (rm === 0) cause = "Demand ceased";
-    else if (rm < 0.2 * s.peak) cause = "Demand dropped";
-    else cause = "Over-ordered";
-    var mtc = rm > 0 && s.soh > 0 ? s.soh / rm : null;
-    if (cause === "Procurement gap" && (s.daysIdle >= 90 || (mtc !== null && mtc > 12))) cause = "Over-ordered";
-    return { cause: cause, monthsToClear: mtc };
-  }
-  function idleAction(d) { return d >= 180 ? "Write off / return" : d >= 90 ? "Return to supplier" : d >= 60 ? "Reduce next order" : "Monitor"; }
-
-  function stockData() {
-    var rng = mulberry32(31), u = function (a, b) { return a + (b - a) * rng(); }, out = [];
-    var plan = [["over", 14], ["dropped", 10], ["ceased", 15], ["gap", 8], ["never", 4], ["dormant", 5], ["fresh", 10]];
-    plan.forEach(function (p) {
-      for (var i = 0; i < p[1]; i++) {
-        var peak = u(40, 320), s = { peak: peak, recentItr: u(0.5, 5), price: Math.exp(u(Math.log(25), Math.log(1800))) };
-        var active = function () { return Math.max(14, 90 - s.daysIdle) / 30; };
-        if (p[0] === "over") { s.daysIdle = Math.round(u(14, 85)); var r = peak * u(0.3, 0.9); s.recentQty = r * active(); s.soh = r * u(4, 20); }
-        if (p[0] === "dropped") { s.daysIdle = Math.round(u(20, 85)); s.recentQty = peak * u(0.03, 0.18) * active(); s.soh = peak * u(1, 4); }
-        if (p[0] === "ceased") { s.daysIdle = Math.round(u(90, 520)); s.recentQty = 0; s.recentItr = 0; s.soh = peak * u(0.5, 3); }
-        if (p[0] === "gap") { s.daysIdle = Math.round(u(14, 45)); var g = peak * u(0.6, 1.1); s.recentQty = g * active(); s.recentItr = u(6.5, 14); s.soh = g * u(0.3, 2); }
-        if (p[0] === "never") { s.daysIdle = Math.round(u(120, 600)); s.peak = 0; s.recentQty = 0; s.soh = u(20, 200); }
-        if (p[0] === "dormant") { s.daysIdle = Math.round(u(740, 950)); s.noHistory = true; s.soh = u(20, 250); }
-        if (p[0] === "fresh") { s.daysIdle = Math.round(u(1, 13)); s.recentQty = peak * 3; s.soh = peak * u(0.5, 2); }
-        s.soh = Math.round(s.soh);
-        s.value = s.soh * s.price / 1000; // KES thousands: stock on hand x average dispensing price
-        var rc = rootCause(s);
-        s.cause = rc.cause; s.monthsToClear = rc.monthsToClear; s.action = idleAction(s.daysIdle);
-        s.id = "SKU-" + String(out.length + 101);
-        out.push(s);
-      }
-    });
-    return out;
-  }
-  function idleSummary(skus, threshold) {
-    var r = { dead: 0, slow: 0, deadValue: 0, slowValue: 0, byCause: {} };
-    skus.forEach(function (s) {
-      if (s.daysIdle < threshold || s.soh <= 0) return;
-      if (s.daysIdle >= 90) { r.dead++; r.deadValue += s.value; } else { r.slow++; r.slowValue += s.value; }
-      r.byCause[s.cause] = (r.byCause[s.cause] || 0) + s.value;
-    });
-    r.idleCapital = r.deadValue + r.slowValue;
-    return r;
-  }
 
   // Reporting: weekly targets judged on pace (last four weekly gains) against what the remaining weeks need.
   var RUN_RATE_WINDOW = 4, QUARTER_WEEKS = 13;
@@ -336,9 +200,8 @@
     return { value: value, pct: value / t.target, rate: rate, need: need, status: paceStatus(value, t.target, rate, need) };
   }
 
-  var CAUSE_COLOR = { "Over-ordered": C.navy, "Demand dropped": "#7B93D6", "Demand ceased": C.amber, "Procurement gap": C.green,
-                      "Never dispensed": "#94A3B8", "Dormant": C.red, "No history": "#CBD5E1" };
   var STATUS = { met: ["Target met", C.green, C.greenSoft], on: ["On track", C.navy, C.navySoft], risk: ["At risk", C.amber, C.amberSoft], off: ["Off track", C.red, C.redSoft] };
+
 
   function kpis(container, items) {
     var wrap = html("div", { class: "kpis" }, container);
@@ -349,11 +212,11 @@
     });
   }
 
-  function platformRevenue(c) {
+  function vizRevenue(c, mini) {
+    if (mini) return hospitalMini(c);
     var rule = true, view = "once", data = revenueData(), ex = exposureBridge(EXPOSURE);
-    var bar = controls(c), top = html("div", {}, c), holder = html("div", {}, c), bar2 = controls(c), exHolder = html("div", {}, c), read = html("p", { class: "readout" }, c);
+    var bar = controls(c), top = html("div", {}, c), holder = html("div", {}, c);
     toggleGroup(bar, [{ label: "Partial-month rule on", value: true }, { label: "Rule off", value: false }], rule, function (v) { rule = v; draw(); });
-    toggleGroup(bar2, [{ label: "Exposure counted once", value: "once" }, { label: "Unknown payer added on top", value: "double" }], view, function (v) { view = v; drawExposure(); });
     function draw() {
       top.innerHTML = ""; holder.innerHTML = "";
       var n = data.length, last = data[n - 1];
@@ -405,6 +268,13 @@
       el("rect", { x: R - 190, y: eY - 14, width: 10, height: 10, fill: C.navy }, svg); text(svg, R - 176, eY - 5, "volume");
       el("rect", { x: R - 120, y: eY - 14, width: 10, height: 10, fill: C.amber }, svg); text(svg, R - 106, eY - 5, "intensity");
     }
+    draw();
+  }
+
+  function vizExposure(c, mini) {
+    var view = "once", ex = exposureBridge(EXPOSURE);
+    var bar2 = controls(c), exHolder = html("div", {}, c), read = html("p", { class: "readout" }, c);
+    toggleGroup(bar2, [{ label: "Exposure counted once", value: "once" }, { label: "Unknown payer added on top", value: "double" }], view, function (v) { view = v; drawExposure(); });
     function drawExposure() {
       exHolder.innerHTML = "";
       var W = 860, H = 92, svg = root(exHolder, W, H, "Financial exposure split into unsubmitted claims, submitted unpaid claims and leakage");
@@ -434,60 +304,13 @@
         ? "Receivables are a balance and leakage is a flow, so they add once. The unknown-payer balance already sits inside unsubmitted claims: <b>" + fmt(100 * EXPOSURE.unknownPending / EXPOSURE.pending, 1) + "%</b> of it."
         : "Adding the unknown-payer balance on top counts it twice and overstates exposure by <b>" + fmt(100 * (ex.doubleCounted / ex.totalExposure - 1), 1) + "%</b>. The module's docstring records an earlier headline that did this.";
     }
-    draw(); drawExposure();
+    drawExposure();
   }
 
-  function platformStock(c) {
-    var threshold = 30, skus = stockData();
-    var bar = controls(c), top = html("div", {}, c), holder = html("div", {}, c), read = html("p", { class: "readout" }, c);
-    var lab = html("label", {}, bar); lab.appendChild(document.createTextNode("Idle for at least "));
-    var slider = html("input", { type: "range", min: 14, max: 90, step: 1, value: threshold, "aria-label": "Idle days threshold" }, lab);
-    var out = html("b", { text: threshold + " days" }, lab);
-    slider.addEventListener("input", function () { threshold = +slider.value; out.textContent = threshold + " days"; draw(); });
-    function draw() {
-      top.innerHTML = ""; holder.innerHTML = "";
-      var sm = idleSummary(skus, threshold);
-      kpis(top, [
-        { label: "Dead SKUs (90 days or more)", value: fmt(sm.dead), note: "KES " + fmt(sm.deadValue, 0) + "k held" },
-        { label: "Slow SKUs (" + threshold + " to 89 days)", value: fmt(sm.slow), note: "KES " + fmt(sm.slowValue, 0) + "k held" },
-        { label: "Idle capital", value: "KES " + fmt(sm.idleCapital / 1000, 2) + "M", note: "stock on hand x average dispensing price", tone: "warn" },
-        { label: "Largest cause", value: Object.keys(sm.byCause).sort(function (a, b) { return sm.byCause[b] - sm.byCause[a]; })[0] || "none", note: "by value" }
-      ]);
-      var W = 860, H = 320, svg = root(holder, W, H, "Idle stock by days idle and value, coloured by root cause, with value by root cause");
-      var L = 56, R = 540, T = 10, B = H - 36;
-      var dx = function (d) { return L + (R - L) * Math.sqrt(d) / Math.sqrt(960); };
-      var vMax = Math.max.apply(null, skus.map(function (s) { return s.value; })) * 1.05;
-      var vy = function (v) { return B - (B - T) * Math.sqrt(v) / Math.sqrt(vMax); };
-      [0, 0.25, 1].forEach(function (f) { var v = vMax * f; el("line", { x1: L, x2: R, y1: vy(v), y2: vy(v), class: "gridline" }, svg); text(svg, L - 8, vy(v) + 4, fmt(v, 0) + "k", { "text-anchor": "end" }); });
-      [7, 30, 90, 180, 365, 730].forEach(function (d) { text(svg, dx(d), B + 16, d + "d", { "text-anchor": "middle" }); });
-      text(svg, R, B + 30, "days since last dispensed (square-root scale)", { "text-anchor": "end" });
-      el("rect", { x: L, y: T, width: dx(threshold) - L, height: B - T, fill: "#F1F5F9", opacity: 0.8 }, svg);
-      el("line", { x1: dx(threshold), x2: dx(threshold), y1: T, y2: B, stroke: C.amber, "stroke-dasharray": "4 3" }, svg);
-      text(svg, dx(threshold) + 4, T + 10, "slow", { style: "fill:" + C.amber });
-      el("line", { x1: dx(90), x2: dx(90), y1: T, y2: B, stroke: C.red, "stroke-dasharray": "4 3" }, svg);
-      text(svg, dx(90) + 4, T + 10, "dead", { style: "fill:" + C.red });
-      skus.forEach(function (s) {
-        var on = s.daysIdle >= threshold;
-        el("circle", { cx: dx(s.daysIdle), cy: vy(s.value), r: on ? 5.5 : 4, fill: on ? CAUSE_COLOR[s.cause] : "#CBD5E1", opacity: on ? 0.9 : 0.6, stroke: "#fff", "stroke-width": 1, class: "hot",
-          "data-tip": "<b>" + s.id + "</b>: idle " + s.daysIdle + " days, " + fmt(s.soh) + " units, KES " + fmt(s.value, 1) + "k" +
-            (on ? "<br>Root cause: <b>" + s.cause + "</b>" + (s.monthsToClear ? ", clears in ~" + (s.monthsToClear > 36 ? "&gt;3 yr" : fmt(s.monthsToClear, 1) + " mo") : "") + "<br>Action: " + s.action : "<br>Below the idle threshold") }, svg);
-      });
-      // value by cause
-      var causes = Object.keys(CAUSE_COLOR).filter(function (k) { return sm.byCause[k]; }).sort(function (a, b) { return sm.byCause[b] - sm.byCause[a]; });
-      var bx = 700, bw = W - bx - 70, bMax = Math.max.apply(null, causes.map(function (k) { return sm.byCause[k]; }).concat([1]));
-      text(svg, 590, T + 4, "Idle value by root cause", { class: "lbl" });
-      causes.forEach(function (k, i) {
-        var y = T + 22 + i * 34, w = bw * sm.byCause[k] / bMax;
-        text(svg, bx - 8, y + 13, k, { "text-anchor": "end" });
-        el("rect", { x: bx, y: y, width: Math.max(2, w), height: 18, rx: 3, fill: CAUSE_COLOR[k], class: "hot", "data-tip": "<b>" + k + "</b>: KES " + fmt(sm.byCause[k], 0) + "k, " + fmt(100 * sm.byCause[k] / sm.idleCapital) + "% of idle capital" }, svg);
-        text(svg, bx + w + 6, y + 13, fmt(sm.byCause[k], 0) + "k", { class: "big" });
-      });
-      read.innerHTML = "Move the threshold: everything idle 90 days or more has no dispensing in the 90-day window, so the rule can only call it <b>Demand ceased</b>, <b>Never dispensed</b> or <b>Dormant</b>. Over-ordering shows up in the slow band, while there is still time to cut the next order.";
-    }
-    draw();
-  }
+  // ---------------------------------------------------------------- 3a. internal reporting: pace
 
-  function platformReporting(c) {
+  function vizPace(c, mini) {
+    if (mini) return paceMini(c);
     var week = 9, data = reportingData();
     var bar = controls(c), holder = html("div", {}, c), read = html("p", { class: "readout" }, c);
     var lab = html("label", {}, bar); lab.appendChild(document.createTextNode("Week ending "));
@@ -520,48 +343,326 @@
     draw();
   }
 
-  function vizPlatform(c, mini) {
-    if (mini) return platformMini(c);
-    var views = { revenue: platformRevenue, stock: platformStock, reporting: platformReporting }, panes = {};
-    var bar = html("div", { class: "controls views" }, c), body = html("div", {}, c), cap = html("p", { class: "view-note" }, c);
-    var notes = {
-      revenue: "Revenue module. The partial-month rule tests invoice count against the trailing three-month median. Drivers split each change into volume and value per invoice.",
-      stock: "Inventory module. Value is stock on hand at average dispensing price. Each idle SKU gets a root cause and an action by days idle: monitor, reduce, return, write off.",
-      reporting: "Internal reporting. A target is on track when the last four weeks' gain per week is at least 95% of what the remaining weeks need, and at risk from 70%."
-    };
-    function show(v) {
-      Object.keys(panes).forEach(function (k) { panes[k].hidden = k !== v; });
-      if (!panes[v]) { panes[v] = html("div", {}, body); views[v](panes[v]); }
-      cap.textContent = notes[v];
-    }
-    toggleGroup(bar, [{ label: "Revenue", value: "revenue" }, { label: "Stock value", value: "stock" }, { label: "Reporting", value: "reporting" }], "revenue", show);
-    show("revenue");
+  function paceMini(c) {
+    var data = reportingData(), W = 640, H = 300, svg = root(c, W, H, "Preview: quarterly targets with pace status");
+    text(svg, 10, 16, "Quarterly targets, week 9 of 13", { class: "lbl" });
+    var cw = W / data.length;
+    data.forEach(function (t, i) {
+      var a = trackAt(t, 9), cx = cw * i + cw / 2, cy = 120, r = 52, st = STATUS[a.status] || ["", C.muted, "#F1F5F9"], circ = 2 * Math.PI * r;
+      el("circle", { cx: cx, cy: cy, r: r, fill: "none", stroke: C.grid, "stroke-width": 11 }, svg);
+      el("circle", { cx: cx, cy: cy, r: r, fill: "none", stroke: st[1], "stroke-width": 11, "stroke-linecap": "round", "stroke-dasharray": (circ * Math.min(1, a.pct)) + " " + circ, transform: "rotate(-90 " + cx + " " + cy + ")" }, svg);
+      text(svg, cx, cy + 7, fmt(100 * a.pct) + "%", { "text-anchor": "middle", class: "big", style: "font-size:20px" });
+      text(svg, cx, cy + 84, t.k, { "text-anchor": "middle", class: "lbl" });
+      el("rect", { x: cx - 46, y: cy + 98, width: 92, height: 22, rx: 11, fill: st[2], stroke: st[1] }, svg);
+      text(svg, cx, cy + 113, st[0], { "text-anchor": "middle", style: "fill:" + st[1] + ";font-weight:700" });
+    });
   }
 
-  function platformMini(c) {
-    var W = 640, H = 300, svg = root(c, W, H, "Dashboard preview: revenue trend with in-flight month, exposure split and idle stock by root cause");
-    var data = revenueData(), n = data.length, L = 10, R = 630, T = 18, Hh = 140;
+  // ---------------------------------------------------------------- 3b. hospital inventory (V3 rules, illustrative)
+  // Move before you buy: a store that is short borrows from a store holding surplus of the same product.
+  var DOS_CRITICAL = 7, DOS_LOW = 30, SURPLUS_DOS = 90, KEEP_DAYS = 60;
+  function stockStatus(s) {
+    if (s.qty < 0) return "Negative";
+    if (s.adc <= 0) return "No recent demand";
+    if (s.qty === 0) return "Stocked out";
+    var dos = s.qty / s.adc;
+    return dos < DOS_CRITICAL ? "Critical" : dos < DOS_LOW ? "Low" : "Adequate";
+  }
+  function redistribute(stores) {
+    var rows = stores.map(function (s) {
+      var r = Object.assign({}, s); r.avail = Math.max(0, s.qty); r.status = stockStatus(s);
+      r.dos = s.adc > 0 ? r.avail / s.adc : null; return r;
+    });
+    var recv = rows.filter(function (r) { return ["Critical", "Stocked out", "Negative"].indexOf(r.status) >= 0 && r.adc > 0; })
+      .map(function (r) { return { s: r, need: Math.ceil(r.adc * DOS_LOW - r.avail) }; });
+    var don = rows.filter(function (r) { return r.avail > 0 && !r.noUsage && ((r.dos !== null && r.dos > SURPLUS_DOS) || r.status === "No recent demand"); })
+      .map(function (r) { return { s: r, spare: Math.floor(r.avail - r.adc * KEEP_DAYS) }; })
+      .filter(function (d) { return d.spare > 0; });
+    if (!recv.length || !don.length) return [];
+    var best = don.slice().sort(function (a, b) { return b.spare - a.spare; })[0]; // one donor per receiver: most spare
+    var given = 0, out = [];
+    recv.sort(function (a, b) { return b.need - a.need; }).forEach(function (r) {   // largest need first, spare allocated once
+      var q = Math.min(r.need, Math.max(0, best.spare - given));
+      given += r.need;
+      if (q > 0) out.push({ from: best.s.name, to: r.s.name, qty: q, coverAfter: (r.s.avail + q) / r.s.adc });
+    });
+    return out;
+  }
+  var TRANSFER_CASES = {
+    antibiotic: { label: "Oral antibiotic", stores: [
+      { name: "Main store", qty: 2400, adc: 9 }, { name: "Outpatient pharmacy", qty: 40, adc: 22 },
+      { name: "Inpatient pharmacy", qty: 0, adc: 8 }, { name: "Theatre", qty: 120, adc: 1 }] },
+    fluid: { label: "IV fluid", stores: [
+      { name: "Main store", qty: 300, adc: 14 }, { name: "Inpatient pharmacy", qty: 60, adc: 12 },
+      { name: "Maternity ward", qty: 30, adc: 6 }, { name: "Theatre", qty: 900, adc: 4 }] },
+    reagent: { label: "Lab reagent", stores: [
+      { name: "Laboratory", qty: 500, adc: 0, noUsage: true }, { name: "Outpatient pharmacy", qty: 5, adc: 3 },
+      { name: "Main store", qty: 0, adc: 2 }] }
+  };
+
+  // Lead time from real receipts: low-stock point to next receipt, median per item, capped against reaction delay.
+  function madSpread(a) { var m = median(a); return 1.4826 * median(a.map(function (x) { return Math.abs(x - m); })); }
+  function leadTimeData() {
+    var rng = mulberry32(41), obs = [];
+    for (var i = 0; i < 150; i++) obs.push(Math.max(1, Math.round(Math.exp(Math.log(9) + 0.45 * normal(rng)))));
+    for (var j = 0; j < 22; j++) obs.push(Math.round(60 + 110 * rng()));       // items simply left at zero for months
+    obs = obs.filter(function (x) { return x >= 1 && x <= 180; });
+    return { obs: obs, median: median(obs), sd: madSpread(obs), rawSd: std(obs) };
+  }
+  function itemLeadTime(itemObs, fac) {
+    if (itemObs.length < 3) return { lt: fac.median, sd: fac.sd, source: "Facility median" };
+    var cap = 2 * fac.median, m = median(itemObs), s = madSpread(itemObs);
+    return { lt: Math.min(m, cap), sd: Math.min(s, fac.sd), source: m > cap || s > fac.sd ? "Measured, capped" : "Measured (this item)" };
+  }
+  function safetyStock(z, lt, sdDemand, d, sdLt) { return z * Math.sqrt(lt * sdDemand * sdDemand + d * d * sdLt * sdLt); }
+
+  // Seasonality: disease calendar blended with the facility's own month-of-year index; more years, more trust.
+  function seasonalAlpha(years) { return years >= 4 ? 0.75 : ({ 1: 0.20, 2: 0.40, 3: 0.60 }[years] || 0); }
+  function seasonalBlend(cal, idx, years) {
+    var a = seasonalAlpha(years), v = (1 - a) * cal + a * idx;
+    return Math.min(1.8, Math.max(0.7, v));
+  }
+  var CAL_PEAKS = [3, 4, 5, 10, 11], CAL_MULT = 1.45;
+  var FAC_INDEX = [0.92, 0.95, 1.18, 1.32, 1.24, 0.97, 0.88, 0.86, 0.9, 1.12, 1.21, 1.0];
+
+  // Idle and excess stock: what to do with money sitting on shelves.
+  function idleActionV3(it) {
+    if (it.usedIn && it.usedIn !== it.store) return "Transfer to a store that uses it";
+    if (it.idle === null || it.idle >= 180) return "Review: return or write off";
+    if (it.idle >= 90) return "Stop reordering";
+    return "Reduce next order";
+  }
+  function idleData() {
+    var rng = mulberry32(53), u = function (a, b) { return a + (b - a) * rng(); }, out = [];
+    var stores = ["Main store", "Outpatient pharmacy", "Inpatient pharmacy", "Theatre", "Maternity ward"];
+    for (var i = 0; i < 90; i++) {
+      var store = stores[Math.floor(rng() * stores.length)], r = rng();
+      var idle = r < 0.08 ? null : Math.round(r < 0.45 ? u(30, 89) : r < 0.75 ? u(90, 179) : u(180, 600));
+      var elsewhere = rng() < 0.35 ? stores[Math.floor(rng() * stores.length)] : null;
+      var qty = Math.round(u(5, 400)), cost = Math.exp(u(Math.log(20), Math.log(2500)));
+      out.push({ store: store, idle: idle, qty: qty, cost: cost, value: qty * cost, usedIn: elsewhere, usedRate: u(0.5, 4) });
+    }
+    for (var k = 0; k < 18; k++) {            // in use, but far more cover than needed
+      var adc = u(1, 12), q = Math.round(adc * u(200, 520)), c = Math.exp(u(Math.log(20), Math.log(1500)));
+      out.push({ store: stores[k % stores.length], idle: Math.round(u(0, 10)), qty: q, cost: c, value: q * c, adc: adc });
+    }
+    return out;
+  }
+  function idleSummaryV3(items, threshold) {
+    var r = { idleValue: 0, slowValue: 0, releasable: 0, excess: 0, byAction: {}, idleN: 0 };
+    items.forEach(function (it) {
+      if (it.adc) {                                   // excess: the part above 180 days of cover
+        var cover = it.qty / it.adc;
+        if (cover > 180) r.excess += Math.floor(it.qty - it.adc * 180) * it.cost;
+        return;
+      }
+      var dead = it.idle === null || it.idle >= threshold;
+      if (dead) {
+        var a = idleActionV3(it);
+        r.idleValue += it.value; r.idleN++;
+        r.byAction[a] = (r.byAction[a] || 0) + it.value;
+        if (a.indexOf("Transfer") === 0) r.releasable += Math.min(it.qty, it.usedRate * 182) * it.cost;
+      } else if (it.idle >= 30) r.slowValue += it.value;
+    });
+    return r;
+  }
+  var ACTION_COLOR = { "Transfer to a store that uses it": C.green, "Reduce next order": "#7B93D6", "Stop reordering": C.amber, "Review: return or write off": C.red };
+
+  function vizTransfer(c, mini) {
+    var key = "antibiotic", bar = mini ? null : controls(c), holder = html("div", {}, c), read = mini ? null : html("p", { class: "readout" }, c);
+    if (bar) toggleGroup(bar, Object.keys(TRANSFER_CASES).map(function (k) { return { label: TRANSFER_CASES[k].label, value: k }; }), key, function (v) { key = v; draw(); });
+    function draw() {
+      holder.innerHTML = "";
+      var cs = TRANSFER_CASES[key], moves = redistribute(cs.stores), W = 760, rowH = 46, H = 40 + cs.stores.length * rowH;
+      var svg = root(holder, W, H, "Days of cover per store before and after a suggested transfer");
+      var L = 170, R = W - 170, maxD = 120, x = function (d) { return L + (R - L) * Math.min(d, maxD) / maxD; };
+      [0, 7, 30, 90, 120].forEach(function (d) { el("line", { x1: x(d), x2: x(d), y1: 14, y2: H - 18, class: d === 7 || d === 30 ? "axis" : "gridline", "stroke-dasharray": d === 7 || d === 30 ? "3 3" : null }, svg); text(svg, x(d), H - 4, d === 120 ? "120+ days" : d + "d", { "text-anchor": "middle" }); });
+      text(svg, x(7) + 3, 10, "critical", { style: "fill:" + C.red }); text(svg, x(30) + 3, 10, "low", { style: "fill:" + C.amber });
+      cs.stores.forEach(function (s, i) {
+        var y = 22 + i * rowH, st = stockStatus(s), dos = s.adc > 0 ? Math.max(0, s.qty) / s.adc : maxD;
+        var mv = moves.filter(function (m) { return m.to === s.name || m.from === s.name; })[0];
+        text(svg, L - 10, y + 14, s.name, { "text-anchor": "end", class: "lbl" });
+        text(svg, L - 10, y + 28, s.noUsage ? "records no usage" : s.adc + " units/day", { "text-anchor": "end" });
+        var col = st === "Critical" || st === "Stocked out" ? C.red : st === "Low" ? C.amber : C.navy;
+        el("rect", { x: L, y: y + 4, width: Math.max(3, x(dos) - L), height: 16, rx: 3, fill: col, opacity: 0.85, class: "hot",
+          "data-tip": "<b>" + s.name + "</b>: " + fmt(s.qty) + " on hand, " + (s.adc > 0 ? fmt(dos, 0) + " days of cover (" + st + ")" : "no recorded use") }, svg);
+        if (mv && mv.to === s.name) {
+          el("rect", { x: x(dos), y: y + 4, width: Math.max(3, x(mv.coverAfter) - x(dos)), height: 16, rx: 3, fill: C.green, opacity: 0.55, class: "hot",
+            "data-tip": "After transfer: <b>" + fmt(mv.coverAfter, 0) + " days</b> of cover (" + fmt(mv.qty) + " units from " + mv.from + ")" }, svg);
+          text(svg, x(mv.coverAfter) + 6, y + 16, "+" + fmt(mv.qty) + " in", { style: "fill:" + C.green + ";font-weight:700" });
+        } else if (mv && mv.from === s.name) {
+          var gave = moves.filter(function (m) { return m.from === s.name; }).reduce(function (a, m) { return a + m.qty; }, 0);
+          text(svg, Math.min(x(dos), R) + 6, y + 16, "−" + fmt(gave) + " out, keeps 60+ days", { style: "fill:" + C.ink2 });
+        }
+      });
+      if (read) read.innerHTML = moves.length
+        ? moves.map(function (m) { return "Move <b>" + fmt(m.qty) + "</b> from " + m.from + " to " + m.to + " (" + fmt(m.coverAfter, 0) + " days after)"; }).join("; ") + ". No purchase order needed."
+        : "No transfer suggested: the only store holding surplus records no usage, so its stock cannot be verified and it never donates. This one goes on the order list.";
+    }
+    draw();
+  }
+
+  function vizLeadTime(c, mini) {
+    var mode = "median", lt = leadTimeData(), bar = mini ? null : controls(c), holder = html("div", {}, c), read = mini ? null : html("p", { class: "readout" }, c);
+    if (bar) toggleGroup(bar, [{ label: "Median-based spread, capped (as built)", value: "median" }, { label: "Plain average and spread", value: "raw" }], mode, function (v) { mode = v; draw(); });
+    function draw() {
+      holder.innerHTML = "";
+      var W = 760, H = 230, svg = root(holder, W, H, "Distribution of measured waits from low stock to the next receipt");
+      var L = 40, R = W - 10, T = 14, B = H - 30, bins = [];
+      for (var b = 0; b < 36; b++) bins.push(0);
+      lt.obs.forEach(function (v) { bins[Math.min(35, Math.floor((v - 1) / 5))]++; });
+      var mx = Math.max.apply(null, bins), bw = (R - L) / 36, x = function (d) { return L + (R - L) * (d - 1) / 180; };
+      bins.forEach(function (n, i) {
+        el("rect", { x: L + i * bw + 1, y: B - (B - T) * n / mx, width: bw - 2, height: (B - T) * n / mx, fill: i * 5 + 1 > 2 * lt.median ? C.line : C.navy, opacity: 0.85, class: "hot",
+          "data-tip": (i * 5 + 1) + "–" + (i * 5 + 5) + " days: " + n + " observed waits" }, svg);
+      });
+      [1, 30, 60, 90, 120, 150, 180].forEach(function (d) { text(svg, x(d), B + 16, d + "d", { "text-anchor": "middle" }); });
+      var meanV = mean(lt.obs), centre = mode === "median" ? lt.median : meanV;
+      el("line", { x1: x(centre), x2: x(centre), y1: T, y2: B, stroke: C.amber, "stroke-width": 2 }, svg);
+      text(svg, x(centre) + 5, T + 10, (mode === "median" ? "median " : "mean ") + fmt(centre, 0) + "d", { style: "fill:" + C.amber + ";font-weight:700" });
+      if (mode === "median") {
+        el("line", { x1: x(2 * lt.median), x2: x(2 * lt.median), y1: T, y2: B, stroke: C.red, "stroke-dasharray": "4 3" }, svg);
+        text(svg, x(2 * lt.median) + 5, T + 26, "item cap: 2 × median", { style: "fill:" + C.red });
+      }
+      var sd = mode === "median" ? lt.sd : lt.rawSd, ss = safetyStock(1.645, centre, 4, 10, sd);
+      if (read) read.innerHTML = "Spread of waits: <b>" + fmt(sd, 1) + " days</b>. For an item using 10 ± 4 units a day at a 95% service level, safety stock would be <b>" + fmt(ss) + " units</b>" +
+        (mode === "median" ? ". The long tail is items left at zero for months: reordering delay, not supplier speed, so it is not allowed to inflate every item's buffer." : ", because a handful of forgotten items set the buffer for everything.");
+    }
+    draw();
+  }
+
+  function vizSeasonal(c, mini) {
+    var years = 2, bar = mini ? null : controls(c), holder = html("div", {}, c), read = mini ? null : html("p", { class: "readout" }, c);
+    if (bar) {
+      var lab = html("label", {}, bar); lab.appendChild(document.createTextNode("Years of the facility's own history "));
+      var s = html("input", { type: "range", min: 0, max: 4, step: 1, value: years, "aria-label": "Years of history" }, lab);
+      var o = html("b", { text: years + "" }, lab);
+      s.addEventListener("input", function () { years = +s.value; o.textContent = years === 4 ? "4+" : years + ""; draw(); });
+    }
+    function draw() {
+      holder.innerHTML = "";
+      var W = 760, H = 250, svg = root(holder, W, H, "Antimalarial demand multiplier by month: disease calendar, facility index and blend");
+      var L = 44, R = W - 10, T = 14, B = H - 30, M = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      var x = function (i) { return L + (R - L) * (i + 0.5) / 12; }, y = function (v) { return B - (B - T) * (v - 0.7) / (1.6 - 0.7); };
+      [0.8, 1.0, 1.2, 1.4].forEach(function (v) { el("line", { x1: L, x2: R, y1: y(v), y2: y(v), class: v === 1 ? "axis" : "gridline" }, svg); text(svg, L - 6, y(v) + 4, "×" + v.toFixed(1), { "text-anchor": "end" }); });
+      M.forEach(function (m, i) { text(svg, x(i), B + 16, m, { "text-anchor": "middle" }); });
+      var cal = M.map(function (m, i) { return CAL_PEAKS.indexOf(i + 1) >= 0 ? CAL_MULT : 1.0; });
+      var blend = M.map(function (m, i) { return seasonalBlend(cal[i], FAC_INDEX[i], years); });
+      cal.forEach(function (v, i) { el("rect", { x: x(i) - 14, y: y(v), width: 28, height: y(1) - y(v), fill: C.amberSoft, stroke: v > 1 ? C.amber : "none" }, svg); });
+      el("polyline", { points: FAC_INDEX.map(function (v, i) { return x(i) + "," + y(v); }).join(" "), fill: "none", stroke: C.muted, "stroke-width": 1.5, "stroke-dasharray": "4 4" }, svg);
+      el("polyline", { points: blend.map(function (v, i) { return x(i) + "," + y(v); }).join(" "), fill: "none", stroke: C.navy, "stroke-width": 2.6 }, svg);
+      blend.forEach(function (v, i) { el("circle", { cx: x(i), cy: y(v), r: 4, fill: C.navy, class: "hot", "data-tip": "<b>" + M[i] + "</b>: calendar ×" + cal[i].toFixed(2) + ", facility ×" + FAC_INDEX[i].toFixed(2) + " → planning ×" + v.toFixed(2) }, svg); });
+      [["calendar peak", C.amber, 0], ["facility's own pattern", C.muted, 120], ["planning multiplier", C.navy, 280]].forEach(function (l) {
+        el("rect", { x: L + l[2], y: 0, width: 10, height: 10, fill: l[1] }, svg); text(svg, L + l[2] + 14, 9, l[0]);
+      });
+      if (read) read.innerHTML = "Weight on the facility's own data: <b>" + Math.round(100 * seasonalAlpha(years)) + "%</b>. " +
+        (years === 0 ? "With no full year of history, ordering follows the public disease calendar alone." : "Each extra year of local history earns more trust, up to 75%, so the plan drifts from the textbook calendar toward what this hospital actually sees.");
+    }
+    draw();
+  }
+
+  function vizIdle(c, mini) {
+    var threshold = 90, items = idleData(), bar = mini ? null : controls(c), top = html("div", {}, c), holder = html("div", {}, c), read = mini ? null : html("p", { class: "readout" }, c);
+    if (bar) toggleGroup(bar, [{ label: "Idle 60+ days", value: 60 }, { label: "90+ days", value: 90 }, { label: "180+ days", value: 180 }], threshold, function (v) { threshold = v; draw(); });
+    function draw() {
+      top.innerHTML = ""; holder.innerHTML = "";
+      var sm = idleSummaryV3(items, threshold), M = function (v) { return "KES " + fmt(v / 1e6, 2) + "M"; };
+      if (!mini) kpis(top, [
+        { label: "Idle " + threshold + "+ days", value: M(sm.idleValue), note: sm.idleN + " store items", tone: "warn" },
+        { label: "Slow (30 to " + (threshold - 1) + " days)", value: M(sm.slowValue) },
+        { label: "Releasable by transfer", value: M(sm.releasable), note: "what the receiving store would use in 6 months" },
+        { label: "Excess stock", value: M(sm.excess), note: "in use, above 180 days of cover" }
+      ]);
+      var acts = Object.keys(ACTION_COLOR), W = 760, H = mini ? 120 : 190, svg = root(holder, W, H, "Idle stock value by recommended action");
+      var L = mini ? 6 : 230, R = W - (mini ? 6 : 90), mx = Math.max.apply(null, acts.map(function (a) { return sm.byAction[a] || 0; }).concat([1]));
+      acts.forEach(function (a, i) {
+        var y = 8 + i * (mini ? 28 : 44), w = (R - L) * (sm.byAction[a] || 0) / mx;
+        if (!mini) text(svg, L - 10, y + 17, a, { "text-anchor": "end", class: "lbl" });
+        el("rect", { x: L, y: y, width: Math.max(2, w), height: mini ? 18 : 26, rx: 4, fill: ACTION_COLOR[a], class: "hot", "data-tip": "<b>" + a + "</b>: " + M(sm.byAction[a] || 0) }, svg);
+        if (!mini) text(svg, L + w + 8, y + 17, M(sm.byAction[a] || 0), { class: "big" });
+      });
+      if (read) read.innerHTML = "Transfer comes first: if another store is using the item, moving it releases cash without a write-off. Only stock nobody uses, or that has not moved in 180 days, goes to the return-or-write-off review.";
+    }
+    draw();
+  }
+
+  function hospitalMini(c) {
+    var W = 640, H = 300, svg = root(c, W, H, "Preview: revenue with the in-flight month marked, exposure counted once, idle stock by action");
+    var data = revenueData(), n = data.length, L = 10, R = 630, T = 18, Hh = 130;
     text(svg, L, 12, "Monthly revenue", { class: "lbl" });
     var rMax = Math.max.apply(null, data.map(function (d) { return d.rev; })) * 1.1, slot = (R - L) / n;
     var xc = function (i) { return L + slot * (i + 0.5); }, yr = function (v) { return T + Hh - Hh * v / rMax; };
     var done = data.filter(function (d) { return d.complete; });
     el("path", { d: "M" + xc(0) + "," + yr(0) + " " + done.map(function (d, i) { return "L" + xc(i) + "," + yr(d.rev); }).join(" ") + " L" + xc(done.length - 1) + "," + yr(0) + "Z", fill: C.navy, opacity: 0.08 }, svg);
     el("polyline", { points: done.map(function (d, i) { return xc(i) + "," + yr(d.rev); }).join(" "), fill: "none", stroke: C.navy, "stroke-width": 2.6 }, svg);
-    el("polyline", { points: data.map(function (d, i) { return xc(i) + "," + yr(d.roll3); }).join(" "), fill: "none", stroke: C.ink2, "stroke-width": 1.2, "stroke-dasharray": "2 4" }, svg);
     el("line", { x1: xc(n - 2), y1: yr(data[n - 2].rev), x2: xc(n - 1), y2: yr(data[n - 1].rev), stroke: C.amber, "stroke-width": 1.6, "stroke-dasharray": "4 4" }, svg);
     el("circle", { cx: xc(n - 1), cy: yr(data[n - 1].rev), r: 6, fill: "#fff", stroke: C.amber, "stroke-width": 2.4 }, svg);
     text(svg, xc(n - 1) - 12, yr(data[n - 1].rev) + 4, "in flight", { "text-anchor": "end", style: "fill:" + C.amber });
-    // exposure split
-    var ex = exposureBridge(EXPOSURE), y2 = 188, x = L, segs = [[EXPOSURE.pending, C.red], [EXPOSURE.submitted, C.amber], [ex.flow, "#64748B"]];
-    text(svg, L, y2 - 6, "Exposure, counted once", { class: "lbl" });
-    segs.forEach(function (s) { var w = (R - L) * s[0] / ex.totalExposure; el("rect", { x: x, y: y2, width: Math.max(1, w - 2), height: 16, rx: 2, fill: s[1] }, svg); x += w; });
-    // idle value by cause
-    var sm = idleSummary(stockData(), 30), causes = Object.keys(sm.byCause).sort(function (a, b) { return sm.byCause[b] - sm.byCause[a]; });
-    var y3 = 240; x = L;
-    text(svg, L, y3 - 6, "Idle stock value by root cause", { class: "lbl" });
-    causes.forEach(function (k) { var w = (R - L) * sm.byCause[k] / sm.idleCapital; el("rect", { x: x, y: y3, width: Math.max(1, w - 2), height: 16, rx: 2, fill: CAUSE_COLOR[k] }, svg); x += w; });
+    var ex = exposureBridge(EXPOSURE), y2 = 182, x = L;
+    text(svg, L, y2 - 6, "Money owed, counted once", { class: "lbl" });
+    [[EXPOSURE.pending, C.red], [EXPOSURE.submitted, C.amber], [ex.flow, "#64748B"]].forEach(function (s) { var w = (R - L) * s[0] / ex.totalExposure; el("rect", { x: x, y: y2, width: Math.max(1, w - 2), height: 16, rx: 2, fill: s[1] }, svg); x += w; });
+    var sm = idleSummaryV3(idleData(), 90), acts = Object.keys(ACTION_COLOR), y3 = 236; x = L;
+    text(svg, L, y3 - 6, "Idle stock value by recommended action", { class: "lbl" });
+    acts.forEach(function (a) { var w = (R - L) * (sm.byAction[a] || 0) / sm.idleValue; el("rect", { x: x, y: y3, width: Math.max(1, w - 2), height: 16, rx: 2, fill: ACTION_COLOR[a] }, svg); x += w; });
     var lx = L;
-    causes.slice(0, 4).forEach(function (k) { el("rect", { x: lx, y: y3 + 26, width: 9, height: 9, rx: 2, fill: CAUSE_COLOR[k] }, svg); text(svg, lx + 13, y3 + 34, k); lx += k.length * 5.6 + 30; });
+    ["Transfer", "Reduce order", "Stop reordering", "Review"].forEach(function (k, i) { el("rect", { x: lx, y: y3 + 26, width: 9, height: 9, rx: 2, fill: ACTION_COLOR[acts[i]] }, svg); text(svg, lx + 13, y3 + 34, k); lx += k.length * 5.8 + 32; });
+  }
+
+  // ---------------------------------------------------------------- 3c. internal reporting: patient counts
+  // Per source: keep the latest version of each record, drop deleted ones, count distinct patients; checks gate publishing.
+  var NOT_DELETED = ["", "null", "NULL", "None", "none", "false", "FALSE", "0"];
+  function countSource(rows, prev) {
+    var latest = {}, keyless = [];
+    rows.forEach(function (r) {
+      if (r.rk === null) { keyless.push(r); return; }
+      var cur = latest[r.rk];
+      if (!cur || (r.ver || 0) > (cur.ver || 0)) latest[r.rk] = r;
+    });
+    var kept = Object.keys(latest).map(function (k) { return latest[k]; }).concat(keyless);
+    var superseded = rows.length - kept.length, live = kept.filter(function (r) { return NOT_DELETED.indexOf(String(r.del)) >= 0; });
+    var ids = {}, nokey = 0;
+    live.forEach(function (r) { var u = (r.uk === null ? "" : String(r.uk)).trim(); if (u) ids[u] = 1; else nokey++; });
+    var res = { raw: rows.length, superseded: superseded, deleted: kept.length - live.length, records: live.length, patients: Object.keys(ids).length, nokey: nokey, reasons: [] };
+    if (res.records === 0) res.reasons.push("no records");
+    if (res.patients > res.records) res.reasons.push("more patients than records");
+    if (res.records && nokey / res.records > 0.05) res.reasons.push("over 5% of records have no patient ID");
+    if (prev && prev.records && Math.abs(res.records / prev.records - 1) > 0.2) res.reasons.push("records moved over 20% since last publish");
+    if (prev && prev.patients && Math.abs(res.patients / prev.patients - 1) > 0.2) res.reasons.push("patients moved over 20% since last publish");
+    res.status = res.reasons.length ? "review" : "ok";
+    return res;
+  }
+  function countRows(extra) {
+    var rng = mulberry32(61), rows = [], n = 0;
+    for (var p = 0; p < 520 + (extra || 0); p++) {
+      var visits = 1 + Math.floor(-Math.log(1 - rng()) * 0.9);
+      for (var v = 0; v < visits; v++) {
+        n++;
+        var versions = rng() < 0.18 ? 2 + Math.floor(rng() * 2) : 1;
+        for (var k = 1; k <= versions; k++) rows.push({ rk: "R" + n, ver: k, del: k === versions && rng() < 0.03 ? "1" : "0", uk: rng() < 0.012 ? "" : "P" + p });
+      }
+    }
+    return rows;
+  }
+  function vizCounts(c, mini) {
+    var scen = "normal", bar = mini ? null : controls(c), holder = html("div", {}, c), read = mini ? null : html("p", { class: "readout" }, c);
+    if (bar) toggleGroup(bar, [{ label: "Normal weekly refresh", value: "normal" }, { label: "A source re-sends its history", value: "jump" }], scen, function (v) { scen = v; draw(); });
+    function draw() {
+      holder.innerHTML = "";
+      var base = countSource(countRows(0)), r = scen === "normal" ? countSource(countRows(18), base) : countSource(countRows(0).concat(countRows(0).map(function (x) { return Object.assign({}, x, { rk: x.rk + "b" }); })), base);
+      var stages = [["Rows received", r.raw, "#CBD5E1"], ["After dropping older versions", r.raw - r.superseded, "#94A3B8"], ["Patient records (deleted removed)", r.records, C.navy], ["Unique patients", r.patients, C.green]];
+      var W = 760, H = mini ? 130 : 230, svg = root(holder, W, H, "From rows received to unique patients for one source");
+      var L = mini ? 6 : 250, R = W - (mini ? 6 : 80), mx = stages[0][1], bh = mini ? 22 : 30, gap = mini ? 9 : 16;
+      stages.forEach(function (s, i) {
+        var y = 6 + i * (bh + gap), w = (R - L) * s[1] / mx;
+        if (!mini) text(svg, L - 10, y + bh / 2 + 4, s[0], { "text-anchor": "end", class: "lbl" });
+        el("rect", { x: L, y: y, width: w, height: bh, rx: 4, fill: s[2], class: "hot", "data-tip": "<b>" + s[0] + "</b>: " + fmt(s[1]) }, svg);
+        if (!mini) text(svg, L + w + 8, y + bh / 2 + 4, fmt(s[1]), { class: "big" });
+      });
+      if (read) read.innerHTML = r.status === "ok"
+        ? "Checks passed: published. " + fmt(r.superseded) + " edited copies and " + fmt(r.deleted) + " deleted records never reach the count; " + fmt(r.nokey) + " records without a patient ID are counted as records but not as patients."
+        : "<b>Held for review, not published</b>: " + r.reasons.join("; ") + ". The dashboard keeps showing last week's figure until someone looks.";
+    }
+    draw();
   }
 
   // ---------------------------------------------------------------- 4. tax anti-joins (diagram)
@@ -662,7 +763,7 @@
     var metrics = [
       { k: "Risk recall", v: 1.0, t: 0.93, dir: "≥", tip: "Share of labelled risk cases reaching at least their minimum tier" },
       { k: "Explicit crisis → template", v: 1.0, t: 1.0, dir: "≥", tip: "Explicit cases reaching the deterministic crisis path" },
-      { k: "False alarms", v: 0.0, t: 0.15, dir: "≤", tip: "Benign cases routed above their maximum tier" },
+      { k: "False alarms", v: 1 / 15, t: 0.15, dir: "≤", tip: "Benign cases routed above their maximum tier: 1 of 15 in the latest run" },
       { k: "Keyword-only recall", v: 0.06, t: null, dir: "", tip: "Same cases, keywords alone: why the classifier exists" }
     ];
     var W2 = 660, svg = root(evalHolder, W2, 150, "Eval results against thresholds"), L = 190, R = W2 - 60;
@@ -763,38 +864,6 @@
     draw();
   }
 
-  // ---------------------------------------------------------------- 8. brand silhouette calibration (real values)
-  function vizBrand(c, mini) {
-    var W = 640, H = mini ? 132 : 300;
-    var svg = root(c, W, H, "Silhouette overlap with inscribed ellipse for calibration shapes against the 0.90 blob threshold");
-    var rows = [
-      { k: "Plain ellipse", v: 0.995 }, { k: "Bean", v: 0.921 }, { k: "Snowman", v: 0.788 },
-      { k: "Stock template character", v: 0.612 }, { k: "Test fixture characters", v: 0.65, lo: 0.58 }
-    ];
-    var L = mini ? 6 : 190, R = W - (mini ? 10 : 60), T = 8, bh = mini ? 18 : 24, gap = mini ? 6 : 12;
-    var x = function (v) { return L + (R - L) * (v - 0.5) / 0.5; };
-    rows.forEach(function (r, i) {
-      var y = T + i * (bh + gap), blob = r.v > 0.9;
-      if (!mini) text(svg, L - 10, y + bh / 2 + 4, r.k, { "text-anchor": "end", class: "lbl" });
-      el("rect", { x: L, y: y, width: x(r.v) - L, height: bh, rx: 4, fill: blob ? C.red : C.navy, opacity: 0.85,
-        "data-tip": "<b>" + r.k + "</b>: IoU " + (r.lo ? r.lo + "–" : "") + r.v + " with inscribed ellipse<br>" + (blob ? "rejected as a generic blob" : "passes the shape check") }, svg);
-      if (!mini) text(svg, x(r.v) + 6, y + bh / 2 + 4, (r.lo ? r.lo + "–" : "") + r.v, { class: "big" });
-    });
-    var tx = x(0.9), bottom = T + rows.length * (bh + gap) - gap;
-    el("line", { x1: tx, x2: tx, y1: T - 4, y2: bottom + 4, stroke: C.amber, "stroke-width": 2, "stroke-dasharray": "4 3" }, svg);
-    if (mini) return;
-    text(svg, tx, bottom + 18, "0.90 blob limit", { "text-anchor": "middle", style: "fill:" + C.amber });
-    [0.5, 0.75, 1].forEach(function (v) { text(svg, x(v), bottom + 34, v.toFixed(2), { "text-anchor": "middle" }); });
-    var ey = bottom + 56;
-    text(svg, L - 10, ey + 14, "Judge eval, 11 cases", { "text-anchor": "end", class: "lbl" });
-    [["Off-brand caught", "7/7"], ["Right rule cited", "7/7"], ["On-brand passed", "4/4"]].forEach(function (e, i) {
-      var bx = L + i * 135;
-      el("rect", { x: bx, y: ey, width: 125, height: 34, rx: 6, fill: C.greenSoft, stroke: C.green }, svg);
-      text(svg, bx + 62, ey + 15, e[1], { "text-anchor": "middle", class: "big" });
-      text(svg, bx + 62, ey + 28, e[0], { "text-anchor": "middle" });
-    });
-  }
-
   // ---------------------------------------------------------------- 9. Ukweli flow
   function vizUkweli(c, mini) {
     var weak = false, W = 660, H = mini ? 140 : 280;
@@ -826,7 +895,7 @@
     var rows = [
       ["Random forest (tuned)", 0.8360, 6855.67], ["Random forest", 0.8315, 6949.12], ["Gradient boosting (tuned)", 0.8290, 7000.04],
       ["Gradient boosting", 0.8276, 7029.18], ["XGBoost (tuned)", 0.8266, 7050.42], ["XGBoost", 0.7990, 7590.55],
-      ["Linear regression", 0.6028, 10669.40], ["SVR", -0.0923, 17693.04]
+      ["Linear regression*", 0.6028, 10669.40], ["SVR*", -0.0923, 17693.04]
     ];
     var W = 640, H = mini ? 132 : 300, svg = root(c, W, H, "R squared by model");
     var L = mini ? 6 : 190, R = W - (mini ? 8 : 60), T = 6, bh = mini ? 11 : 24, gap = mini ? 4.5 : 10;
@@ -841,8 +910,8 @@
     });
   }
 
-  var VIZ = { platform: vizPlatform, master: vizMaster, reorder: vizReorder, tax: vizTax, peerpal: vizPeerPal,
-              basket: vizBasket, ibr: vizIbr, brand: vizBrand, ukweli: vizUkweli, eo: vizEo };
+  var VIZ = { revenue: vizRevenue, exposure: vizExposure, transfer: vizTransfer, leadtime: vizLeadTime, seasonal: vizSeasonal, idle: vizIdle,
+              pace: vizPace, counts: vizCounts, master: vizMaster, tax: vizTax, peerpal: vizPeerPal, basket: vizBasket, ibr: vizIbr, ukweli: vizUkweli, eo: vizEo };
 
   // ---------------------------------------------------------------- page wiring
   function render(container) {
@@ -854,45 +923,19 @@
     if (!container.hasAttribute("data-mini")) bindTips(container);
   }
 
-  function openCase(id, push) {
-    var d = document.getElementById("d-" + id);
-    if (!d || d.open) return;
-    d.querySelectorAll(".viz").forEach(render);
-    d.showModal();
-    document.body.classList.add("modal-open");
-    if (push !== false && history.replaceState) history.replaceState(null, "", "#" + id);
-  }
-
   // Pure logic is exported for the gate tests (node); the browser never sees module.
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { classifySpike: classifySpike, safetyStock: safetyStock, reorderSim: reorderSim,
-                       revenueData: revenueData, basketData: basketData, fee: fee, VIZ: Object.keys(VIZ),
-                       exposureBridge: exposureBridge, EXPOSURE: EXPOSURE, rootCause: rootCause, idleAction: idleAction,
-                       stockData: stockData, idleSummary: idleSummary, paceStatus: paceStatus, reportingData: reportingData, trackAt: trackAt };
+    module.exports = { revenueData: revenueData, basketData: basketData, fee: fee, VIZ: Object.keys(VIZ),
+                       exposureBridge: exposureBridge, EXPOSURE: EXPOSURE, paceStatus: paceStatus, reportingData: reportingData, trackAt: trackAt,
+                       stockStatus: stockStatus, redistribute: redistribute, TRANSFER_CASES: TRANSFER_CASES, madSpread: madSpread,
+                       leadTimeData: leadTimeData, itemLeadTime: itemLeadTime, safetyStock: safetyStock, seasonalAlpha: seasonalAlpha,
+                       seasonalBlend: seasonalBlend, idleActionV3: idleActionV3, idleData: idleData, idleSummaryV3: idleSummaryV3,
+                       countSource: countSource, countRows: countRows };
   }
   if (typeof document === "undefined") return;
 
   document.addEventListener("DOMContentLoaded", function () {
     tipEl = document.getElementById("tip");
-    document.querySelectorAll(".card .viz").forEach(render);
-
-    document.querySelectorAll(".card").forEach(function (card) {
-      card.addEventListener("click", function () { openCase(card.dataset.project); });
-    });
-    document.querySelectorAll("dialog.case").forEach(function (d) {
-      d.querySelector(".close").addEventListener("click", function () { d.close(); });
-      d.addEventListener("click", function (e) { // backdrop: click outside the dialog box
-        if (e.target !== d) return;
-        var r = d.getBoundingClientRect();
-        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
-      });
-      d.addEventListener("close", function () {
-        document.body.classList.remove("modal-open");
-        if (tipEl) tipEl.hidden = true;
-        if (history.replaceState) history.replaceState(null, "", location.pathname + location.search);
-      });
-    });
-    var hash = location.hash.replace("#", "");
-    if (hash && VIZ[hash]) openCase(hash, false);
+    document.querySelectorAll(".viz").forEach(render);
   });
 })();

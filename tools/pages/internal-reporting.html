@@ -1,0 +1,104 @@
+  <article class="prose">
+    <h2>Context</h2>
+    <p>My company provides data and software services to hospitals and county health departments. Each quarter, leadership sets five goals:</p>
+    <ul>
+      <li>the number of unique patients whose records the company's data covers</li>
+      <li>revenue booked</li>
+      <li>county agreements signed, out of all counties</li>
+      <li>facilities running the company's hospital records system</li>
+      <li>associates (apprentices) brought on</li>
+    </ul>
+    <p>Every week someone asked the same two questions: are we going to hit these, and how many patients do we actually have? I built the report that answers both, and the machinery underneath that makes the patient number defensible.</p>
+
+    <h2>The problem</h2>
+    <p><strong>Percent complete says nothing about whether you will finish.</strong> 60% of a target in week 4 of a 13-week quarter is excellent. 60% in week 12 is a miss. A progress ring alone hides that difference, and leadership found out too late.</p>
+    <p><strong>The patient number had no trail.</strong> Patient data arrives from more than a dozen sources: each hospital's own records, programme datasets, historical archives, medical camps, and the live records system the company runs in its own facilities. Records get edited, so the same visit appears several times. Some are deleted. Some carry no patient ID. A single source re-sending its history could double the figure overnight. And a facility that appears both in the warehouse and in the live system would be counted twice.</p>
+
+    <h2>How it works</h2>
+    <h3>1. Goals judged on pace</h3>
+    <p>Each goal is a running total, so the report compares two speeds: how fast the total has grown over the last four weeks, and how fast it must grow from now to reach the target by quarter end. If the recent speed is at least 95% of what is needed, the goal is on track. Between 70% and 95% it is at risk. Below that it is off track. Status appears once a quarter has two recorded weeks, because one point has no speed.</p>
+    <figure>
+      <div class="viz" data-viz="pace"></div>
+      <figcaption>Illustrative targets. Move the week slider: a goal at the same percent can be on track early in the quarter and off track late in it.</figcaption>
+    </figure>
+
+    <h3>2. A patient count that follows written rules</h3>
+    <p>Each approved source is registered with five facts: where it lives, which column identifies a patient, which identifies a record, which marks a deletion and which marks a newer version. A stored procedure in the warehouse then counts every source the same way:</p>
+    <ul>
+      <li>keep only the latest version of each record</li>
+      <li>drop records marked deleted</li>
+      <li>count what is left as patient records, and the distinct patient IDs as unique patients</li>
+      <li>count records with no patient ID separately, so they are visible rather than silently lost</li>
+    </ul>
+    <p>Unique patients are counted within each source. The company does not match the same person across different hospitals, and the report says so rather than implying it does.</p>
+
+    <h3>3. Checks before anything is published</h3>
+    <p>Before a new figure replaces last week's, each source is checked. A source goes to review instead of the dashboard if it has no records at all, if it has more unique patients than records (which is impossible), if more than 5% of its records have no patient ID, or if its records or its patients moved by more than 20% since the last published figure. A source under review is published only when someone accepts it. A source that fails keeps its previous figure. All sources are published together in one step, so the dashboard never shows half a refresh.</p>
+    <figure>
+      <div class="viz" data-viz="counts"></div>
+      <figcaption>Illustrative records for one source, run through the same counting rules and checks. The second scenario is a source re-sending its history: the jump is caught and the figure is held for review.</figcaption>
+    </figure>
+
+    <h3>4. Two systems, one count</h3>
+    <p>The live records system reports patient and visit counts per facility through the day. The report joins those counts to the warehouse sources so that nobody is counted twice. If the warehouse already counts a facility, its live figure is shown on that warehouse row instead of being added as a new one. Test organisations and demo set-ups are dropped. Where a facility was registered twice under the same name, an empty registration is dropped while another registration of that name has patients. Two more flags catch bad data:</p>
+    <ul>
+      <li>a facility whose patient count moved by more than 20% and at least 50 patients since the day before (small clinics move by two or three without meaning anything)</li>
+      <li>a count that grew tenfold, which is migrated history arriving in bulk, not new patients</li>
+    </ul>
+    <p>If the live system has not reported for more than 26 hours, the report says so next to its figures.</p>
+
+    <h3>5. Finding new sources without guessing</h3>
+    <p>New patient data keeps landing in the warehouse, and someone has to decide whether each table should count. I built a discovery tool that scans the warehouse, measures each candidate and writes plain-language questions on a dashboard tab. For example:</p>
+    <ul>
+      <li>Does this ID mean an individual patient, a household, an insurance member or a file?</li>
+      <li>Is this facility in scope?</li>
+    </ul>
+    <p>It also explains why other tables cannot be counted: "could be counted twice", "same records under different IDs", "contains a source that is already counted".</p>
+    <p>The rule at its core: <strong>statistics and column names can suggest a candidate, but only a person can say what an ID means.</strong> Every answer is stored with who gave it, when and why. Once a source has every answer it needs, it is added to the register automatically, insert-only. Discovery can never change or remove a source that is already counted.</p>
+
+    <h3>6. Private by default</h3>
+    <p>Facility names are hidden behind stable codes unless the deployment explicitly turns them on. There is no switch on the dashboard itself. A code is the same on every load, so anyone with access to the underlying systems can look it up, and nobody else learns which hospital is which.</p>
+
+    <h2>How I know it is right</h2>
+    <p>The counting rules matter more than the dashboard, so most of the testing is there.</p>
+    <div class="numbers">
+      <div><b>25</b><span>checks that pin down the counting procedure's exact behaviour</span></div>
+      <div><b>25</b><span>tests for joining the live system without double counting</span></div>
+      <div><b>31</b><span>deliberate faults the discovery tests must catch</span></div>
+    </div>
+    <ul>
+      <li><strong>A reference copy of the counting rules.</strong> The procedure's counting logic is rewritten statement by statement in Python and SQLite, and 25 checks pin down today's behaviour, quirks included. Any later change has to show it did not change the numbers.</li>
+      <li><strong>A mutation gate.</strong> 31 deliberate faults, most of them found in an adversarial review, are put back into the discovery logic one at a time. The test suite has to fail under every one, or the gate fails.</li>
+      <li><strong>A leave-one-out replay.</strong> Each of the 13 known sources is hidden in turn, and discovery must rediscover it and give the reason I wrote down in advance.</li>
+      <li>Further tests cover the live-system join and the privacy codes.</li>
+    </ul>
+
+    <h2>Trade-offs and what I would do next</h2>
+    <ul>
+      <li><strong>No cross-hospital patient matching.</strong> A person treated at two hospitals counts twice in the company total. Matching people across hospitals needs a shared identifier the data does not have, and guessing would be worse than stating the limit.</li>
+      <li><strong>The 20% review threshold is a judgement call.</strong> It stops silent jumps but asks for a human click when a source genuinely grows fast, for example in the week a new hospital goes live.</li>
+      <li><strong>Goals other than patients are typed in weekly.</strong> The update form checks each entry against last week and against the patient count, but the source is still a person.</li>
+      <li><strong>Next:</strong> show how much of each change came from new data versus corrections, so a jump can be explained before anyone has to ask.</li>
+    </ul>
+
+    <details class="logic"><summary>Inspect sanitized logic: pace status</summary>
+<pre><code>RUN_RATE_WINDOW = 4   # weeks
+
+def run_rate(history):
+    pts = history[-(RUN_RATE_WINDOW + 1):]
+    if len(pts) &lt; 2:
+        return None
+    days = (pts[-1].week - pts[0].week).days
+    return (pts[-1].value - pts[0].value) / days * 7 if days &gt; 0 else None
+
+def status(value, target, rate, weeks_left):
+    if target and value &gt;= target:
+        return "met"
+    if rate is None or not target:
+        return None
+    if weeks_left &lt;= 0:
+        return "off"
+    need = (target - value) / weeks_left
+    return "on" if rate &gt;= need * 0.95 else ("risk" if rate &gt;= need * 0.7 else "off")</code></pre>
+    </details>
+  </article>

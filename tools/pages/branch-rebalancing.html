@@ -1,0 +1,65 @@
+  <article class="prose">
+    <h2>Context</h2>
+    <p>A retail pharmacy chain with five branches in two cities carries thousands of products: medicines, vitamins and supplements, beauty, sports nutrition and general goods. Some stock stops selling at one branch while the same product sells well at another. Every month it sits, it is cash the business cannot use and shelf life it is losing. The operations lead needed one clear instruction per stalled item rather than a report to interpret.</p>
+
+    <h2>The problem</h2>
+    <ul>
+      <li><strong>No sales history was available to me.</strong> The engine had to be built and demonstrated before a data connection existed.</li>
+      <li><strong>"Stalled" means different things by category.</strong> A prescription medicine that has not sold in 30 days is normal; a lipstick that has not sold in 30 days is not.</li>
+      <li><strong>Moving stock costs money.</strong> Couriers charge a flat fee per box by distance band, so a small transfer can cost more than it recovers.</li>
+      <li><strong>Some stock is stalled because of its price, not its demand.</strong> Competitors' price lists use different column names and different promotion fields, and comparing against a competitor's sale price makes the chain look falsely expensive.</li>
+    </ul>
+
+    <h2>How it works</h2>
+    <ol>
+      <li><strong>Realistic simulated sales on the real catalogue.</strong> The chain's public online catalogue of 2,488 products is the product list. Five branch profiles, each with its own demand level and range by category, generate 180 days of sales. Signals such as units sold and best-seller flags decide which products sell well. A fixed random seed means everyone sees the same results, and a share of slow items is made to stall so the engine has something to find.</li>
+      <li><strong>Category-aware stall levels.</strong> Each category has three levels, slowing, at risk and stalled: medicines at 30, 60 and 90 days without a sale; beauty and sports nutrition at 20, 40 and 60; vitamins at 25, 50 and 75; general goods at 15, 30 and 45. The levels are shown in the app so nobody has to take them on trust.</li>
+      <li><strong>Relative speed and direction per branch.</strong> Each product's 30-day sales speed is scored 0 to 100 across branches, and its last 14 days are compared with the 14 before: more than 20% up is rising, more than 20% down is falling.</li>
+      <li><strong>A three-layer price check against competitors.</strong> First, a fuzzy name match within the same brand. Then brand plus pack size. Then a category benchmark. Benchmarks use competitors' regular prices, not promotions, and the 75th percentile rather than the median, so one competitor's loss-leader does not make the chain look overpriced. Categories where prices vary too widely to compare, such as perfume, are excluded.</li>
+      <li><strong>One decision per item, in a fixed order.</strong> Mark it down if the price is the problem: more than 15% above a direct competitor match, or 25% above a category benchmark, priced at 5% under the market. Otherwise transfer it to the best branch. Otherwise split it across two branches. Otherwise send it for review: return to the supplier or write off.</li>
+      <li><strong>Five guards on every transfer.</strong> The receiving branch must sell the item quickly (a score of at least 40), must not be slowing down, must not have the item stalled itself, must leave at least 14 days of shelf life after transit, and the saving after freight must be positive. Rising branches are preferred. A transfer that saves under 30% of the stock's value, or moves fewer than 3 units, is marked low-value.</li>
+      <li><strong>Freight priced the way couriers charge.</strong> A flat fee per shipment by distance band rather than per kilometre, from the shortest band up to cross-country. Shipping manifests charge one fee per route, not one per item.</li>
+      <li><strong>Early warnings, kept short on purpose.</strong> An item falling by 35% or more at one branch while rising at another is flagged before it stalls, but only for the top 40% by value, with one best destination and at most 60 flags. The aim is a list someone will actually read.</li>
+    </ol>
+    <figure>
+      <div class="viz" data-viz="ibr"></div>
+      <figcaption>The flat freight fee by distance band from the code, in relative units. Move the slider to see which transfers clear the fee.</figcaption>
+    </figure>
+
+    <h2>What the team gets</h2>
+    <ul>
+      <li>Four headline figures: cash frozen in stalled stock, estimated recoverable value, items needing action now, and early warnings.</li>
+      <li>Up to 50 recommendation cards, each with route, freight cost, transit days, demand at the destination, shelf-life status and a suggested markdown price, plus approve and undo.</li>
+      <li>Shipping manifests per route and a markdown instruction sheet, both exportable.</li>
+      <li>Recovery estimates that stay cautious: 65% of value for a transfer, 80% for a markdown, 55% for a split and 10% for a review item.</li>
+    </ul>
+    <p class="note">Every sales figure here is simulated, so the engine shows its decision logic rather than results. Connecting a real sales feed is the step that turns it into numbers the chain can bank.</p>
+
+    <h2>Trade-offs and what I would do next</h2>
+    <ul>
+      <li><strong>The category mapping needs fixing before real use.</strong> "Vitamin" is checked before "supplement", and two raw categories match no keyword, so vitamins and general goods fall into medicines and their own stall levels are never used. The catalogue already holds a correct grouping column; the fix is to use it.</li>
+      <li><strong>The shelf-life check uses total shelf life, not what is left</strong>, so it almost always passes. It needs the stock's age.</li>
+      <li><strong>The 0 to 100 speed score is relative within each product</strong>, so the fastest branch scores 100 even when every branch is slow. An absolute floor on units per week would stop that.</li>
+      <li><strong>Items that never sold are never flagged</strong>, because stalling is measured from a last sale. They need their own rule, from the date they were received.</li>
+      <li><strong>One competitor list records "no discount" as a price of zero</strong>, which makes those matches unusable. Treating zero as missing fixes it.</li>
+    </ul>
+
+    <details class="logic"><summary>Inspect sanitized logic: transfer guards</summary>
+<pre><code>for dest in candidate_branches(item):
+    speed = demand_index.get((item_id, dest), 0)
+    if speed &lt; MIN_DEST_SPEED:                       # 40
+        continue
+    if trend.get((item_id, dest)) == "falling":
+        continue
+    if (item_id, dest) in stalled_pairs:
+        continue
+    freight = box_rate(distance_km(src, dest))        # flat fee by distance band
+    transit = transit_days(src, dest)
+    if shelf_days - transit &lt; SHELF_MARGIN_DAYS:      # 14
+        continue
+    saving = stock_value * TRANSFER_RECOVERY - freight
+    if saving &lt;= 0:
+        continue
+    options.append((dest, speed, freight, saving))</code></pre>
+    </details>
+  </article>

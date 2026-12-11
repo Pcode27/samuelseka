@@ -7,7 +7,7 @@ paths and needles name private repos). Each entry:
    "repo": "<repo dir name>", "file": "<path in repo>",
    "source": "<text that must appear in that file>"}
 
-The check passes when the site text is present in index.html or app.js AND the source
+The check passes when the site text is present in index.html, app.js or a work/*.html page AND the source
 text is present in the cited file of a local clone. Clones live in the
 directory given by --clones or the PORTFOLIO_CLONES env var.
 
@@ -48,6 +48,8 @@ def verify(ledger: list[dict], site_html: str, clones: Path) -> list[str]:
 
 
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("--ledger", default=str(ROOT / "private" / "claims.json"))
     ap.add_argument("--clones", default=os.environ.get("PORTFOLIO_CLONES", ""))
@@ -57,7 +59,8 @@ def main() -> int:
         print("verify_claims: ledger or clones directory not available; skipping")
         return 2
     ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
-    site = "\n".join((ROOT / f).read_text(encoding="utf-8") for f in ("index.html", "app.js"))
+    files = [ROOT / "index.html", ROOT / "app.js"] + sorted((ROOT / "work").glob("*.html"))
+    site = "\n".join(f.read_text(encoding="utf-8") for f in files if f.exists())
     problems = verify(ledger, site, clones)
     for p in problems:
         print(p)

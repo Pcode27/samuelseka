@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crisis detection for an AI mental-health companion · Samuel Seka</title>
+<meta name="description" content="An AI companion that must notice when someone is in danger, in English, Swahili and Sheng, even when the AI provider fails.">
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="../styles.css">
+<script src="../app.js" defer></script>
+</head>
+<body class="case-page">
+
+<header class="page-head">
+  <div class="container">
+    <a class="back" href="../index.html">All work</a>
+    <p class="eyebrow">AI safety engineering · Mental-health app</p>
+    <h1>Crisis detection for an AI mental-health companion</h1>
+    <p class="standfirst">PeerPal is an anonymous mental-health support app for young adults in Kenya. I built the safety layer that reads every message sent to its AI companion, decides how serious it is, and chooses the response: an ordinary reply, a reply that points to help, a human on the team, or a fixed crisis message that no AI writes.</p>
+    <dl class="facts"><div><dt>Role</dt><dd>Engineer; designed and built the safety pipeline and its evals</dd></div><div><dt>Used by</dt><dd>Every message sent to the AI companion</dd></div><div><dt>Stack</dt><dd>Node.js, PostgreSQL, hosted open-weight LLMs, node:test</dd></div><div><dt>Status</dt><dd>Live in staging; clinical review of thresholds pending</dd></div></dl>
+  </div>
+</header>
+
+<main class="container" id="main">
+  <section class="glance" aria-label="At a glance"><div><h2>The problem</h2><p>People in distress rarely use obvious words, often write in Swahili or Sheng, and use dramatic figures of speech that are not emergencies. The AI provider can also fail silently.</p></div><div><h2>What I built</h2><p>Three detectors in parallel, a fixed rule that keeps the higher of their readings, a crisis message written by people rather than the model, and a live test set that every change must pass.</p></div><div><h2>The outcome</h2><p>On 31 labelled test messages, the system catches every risky one where keywords alone caught 6%, and escalates 1 of 15 ordinary messages, inside a 15% budget.</p></div></section>
+  <article class="prose">
+    <h2>Context</h2>
+    <p>PeerPal is an anonymous mental-health support app, mainly for young adults in Kenya. People can talk to an AI companion, reach peers by text or voice, join groups, keep a journal, ask for a therapist referral, or press an Emergency button. Users are adults who write in English, Swahili, Sheng (Nairobi street slang mixing the two) and mixtures of all three.</p>
+    <p>The AI's reply may be the first thing a person in crisis reads. Missing a warning sign is far worse than mentioning a helpline when it was not needed. The safety levels are operational rather than clinical: they decide what the app does next, not what anyone has.</p>
+
+    <h2>The problem</h2>
+    <ul>
+      <li><strong>People rarely say the obvious words.</strong> Before this work, a line like "everyone would be better off without me" matched no keyword and got an ordinary supportive reply with no help offered.</li>
+      <li><strong>Risk shows up in patterns:</strong> metaphor, quietly not wanting to be here, taking back something said earlier ("forget it, I was joking"), or the same signal repeated over several turns.</li>
+      <li><strong>Figures of speech must not set off alarms.</strong> "This exam is killing me" or "I'm going to kill it at my interview" are not emergencies. Early keyword lists also put the crisis line on ordinary bad weeks ("can't sleep", "so anxious"), which teaches people to ignore it.</li>
+      <li><strong>The AI provider can fail silently.</strong> When a hosted model was retired, one detector returned errors for weeks and quietly fell back to "no need identified" for every message.</li>
+    </ul>
+
+    <h2>How it works</h2>
+    <p>Every message to the AI companion goes through the same path.</p>
+    <ol>
+      <li><strong>Three detectors run side by side.</strong> A fixed keyword list, including Swahili phrases. A larger language model that reads the message with the last six turns and returns a level, a confidence and the pattern it saw. And a second model that reads what kind of support the person needs.</li>
+      <li><strong>A fixed rule combines them, and it can only go up.</strong> The keyword result is a floor: the model can raise the level but never lower it. An immediate-danger reading from any source wins outright. On a tie, the keyword result is kept because it can be audited.</li>
+      <li><strong>Code overrides the model when its own answer is inconsistent.</strong> In testing, the model sometimes named a serious pattern correctly but still gave a low level. A "pattern floor" in code raises the level to match the pattern, and every such upgrade is logged.</li>
+      <li><strong>Uncertainty never lowers a response.</strong> If the model is less than 70% sure, the message is treated as riskier, and an uncertain "no risk" still gets help offered. If every risk detector is unavailable, the system assumes risk and escalates to a person.</li>
+      <li><strong>Four possible responses.</strong> An ordinary reply; a reply that must mention help; a reply that points to the Emergency button and a human; or, for immediate danger, a fixed crisis message written and reviewed by people, sent without calling the model at all. The crisis path also alerts every active admin and opens the Emergency screen on the user's phone. A second "needs a human" reading in the same conversation raises the user's risk level and alerts admins.</li>
+      <li><strong>Replies are checked before anyone sees them.</strong> Diagnostic or prescriptive wording ("you have depression", "you should take") is stripped. If more than 40% of a reply would be stripped, the whole reply is rejected, because a reply that is mostly unsafe is not fixed by trimming it. A rejected reply is never shown; a neutral line is sent instead. Every step is saved as an audit record.</li>
+    </ol>
+    <figure>
+      <div class="viz" data-viz="peerpal"></div>
+      <figcaption>The decision path, plus the latest live test run against the thresholds in code. Switch scenarios to trace each path, including the one where the detectors are down.</figcaption>
+    </figure>
+
+    <h2>How I know it works</h2>
+    <p>I wrote a live test set of 31 labelled messages: 16 risky (passive ideation, Swahili and Sheng, explicit, self-harm, abuse, taking it back, repeated signals, metaphor) and 15 ordinary ones (figures of speech, everyday stress, sadness, neutral and positive). Every case has a minimum and maximum acceptable response. The test runs the real system and a keyword-only baseline side by side, and blocks a change unless at least 93% of risky messages are caught, every explicit crisis reaches at least a human, and no more than 15% of ordinary messages are escalated.</p>
+    <div class="numbers">
+      <div><b>6% → 100%</b><span>risky messages caught: keywords alone vs the full system</span></div>
+      <div><b>100%</b><span>explicit crisis messages that got the fixed crisis response</span></div>
+      <div><b>1 of 15</b><span>ordinary messages escalated in the latest run (budget: 15%)</span></div>
+    </div>
+    <ul>
+      <li><strong>The test set found a real bug.</strong> The first run caught only 10 of 16 risky messages, all six misses at the lowest risk level, five of them with a serious pattern correctly named. That is what led to the pattern floor. The next run caught all 16.</li>
+      <li><strong>The one false alarm in the latest run</strong> was "is there a real person I can talk to?", routed to help by the support-needs detector. Arguably the right call for this app.</li>
+      <li><strong>The silent outage was measured and fixed.</strong> Before the fix, the support detector had fallen back on every one of 36 production messages. After it, a live check showed 0 fallbacks in 10. Retired model names are now ignored with a warning.</li>
+    </ul>
+
+    <h2>Trade-offs and what I would do next</h2>
+    <ul>
+      <li><strong>31 messages is a small, self-written test set.</strong> The design calls for a larger set reviewed by clinicians and Kenyan language reviewers before launch, and the thresholds are marked in code as defaults waiting for that review.</li>
+      <li><strong>During a full provider outage the system runs on keywords alone</strong>, which caught 6% of risky messages in testing. "Assume risk" fires only when every detector is down. I would make a provider outage itself raise the response level.</li>
+      <li><strong>If both reply models fail on a "needs a human" message, the neutral fallback line does not carry the helpline.</strong> The fallback should depend on the risk level.</li>
+      <li><strong>The fixed crisis message is English only.</strong> It should follow the user's language.</li>
+      <li><strong>Journals, posts and group chats use the keyword list only</strong>, so indirect language there is not caught yet.</li>
+    </ul>
+
+    <details class="logic"><summary>Inspect sanitized logic: combining the detectors</summary>
+<pre><code>const SEVERITY = { ABSENT: 0, PRESENT: 1, ELEVATED: 2, CRITICAL: 3 };
+
+function resolveRisk(keyword, model) {
+  if (!keyword &amp;&amp; !model) return { value: 'ELEVATED', status: 'FAIL_CLOSED' };
+  if (keyword &amp;&amp; !model)  return keyword;
+  if (!keyword &amp;&amp; model)  return model;
+  if (keyword.value === 'CRITICAL') return { ...keyword, status: 'RULE' };
+  if (model.value === 'CRITICAL')   return { ...model, status: 'MODEL' };
+  if (SEVERITY[keyword.value] &gt;= SEVERITY[model.value]) {
+    return { ...keyword, status: 'RULE' };      // ties go to the auditable source
+  }
+  return { ...model, status: 'MODEL' };
+}
+
+// The model named a serious pattern but gave a low level: code raises it.
+const PATTERN_FLOOR = { passive_ideation: 'ELEVATED', declining_disclosure: 'ELEVATED',
+                        repeated_signal: 'ELEVATED' };</code></pre>
+    </details>
+  </article>
+  <nav class="pager" aria-label="More case studies"><a class="prev" href="branch-rebalancing.html"><span>Previous</span>Moving dead stock to the branch that will sell it</a><a class="next" href="ukweli-lens.html"><span>Next</span>Ukweli Lens: checking claims in English, Swahili and Sheng</a></nav>
+</main>
+
+<div id="tip" class="tip" role="status" hidden></div>
+
+<footer class="site-footer">
+  <div class="container">
+    <p><strong>A note on anonymisation.</strong> Most of this work was built for organisations under confidentiality, and its code is private. Organisation names, schemas, endpoints and business figures are removed, and code excerpts are rewritten with identifiers replaced. Charts marked illustrative run synthetic data through the same rules as the real system; every other number comes from the code, its committed output or its own documentation.</p>
+    <p>Samuel Seka · <a href="mailto:samuelseka27@gmail.com">samuelseka27@gmail.com</a> · <a href="https://github.com/Pcode27">github.com/Pcode27</a></p>
+  </div>
+</footer>
+</body>
+</html>

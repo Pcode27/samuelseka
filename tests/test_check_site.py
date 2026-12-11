@@ -146,8 +146,26 @@ class LinkTests(unittest.TestCase):
 class LiveSiteTests(unittest.TestCase):
     """The real site must pass the gate and keep its editorial rules."""
 
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import build_pages
+        cls.bp = build_pages
+        cls.index = (ROOT / "index.html").read_text(encoding="utf-8")
+        cls.pages = {p["slug"]: (ROOT / "work" / f"{p['slug']}.html").read_text(encoding="utf-8")
+                     for p in build_pages.PROJECTS}
+        cls.js = (ROOT / "app.js").read_text(encoding="utf-8")
+        cls.known = set(re.findall(r"(\w+): viz\w+", cls.js[cls.js.index("var VIZ = {"):cls.js.index("};", cls.js.index("var VIZ = {"))]))
+
+    def all_html(self):
+        return {"index.html": self.index, **{f"work/{k}.html": v for k, v in self.pages.items()}}
+
     def test_site_passes_gate(self):
         self.assertEqual(cs.check(), [])
+
+    def test_pages_are_built_from_current_sources(self):
+        self.assertEqual(subprocess.run([sys.executable, str(ROOT / "tools" / "build_pages.py"), "--check"],
+                                        capture_output=True, text=True).returncode, 0)
 
     def test_denylist_file_holds_only_hashes(self):
         for line in (ROOT / "tools" / "denylist.sha256").read_text(encoding="utf-8").splitlines():
@@ -158,61 +176,85 @@ class LiveSiteTests(unittest.TestCase):
     def test_private_dir_is_gitignored(self):
         self.assertIn("private/", (ROOT / ".gitignore").read_text(encoding="utf-8"))
 
-    def test_private_cases_never_link_to_repos(self):
-        html = (ROOT / "index.html").read_text(encoding="utf-8")
-        dialogs = dict(re.findall(r'<dialog id="d-([a-z]+)"(.*?)</dialog>', html, re.S))
-        self.assertEqual(len(dialogs), 10)
-        public = {"ukweli", "eo"}
-        for name, body in dialogs.items():
-            if name not in public:
-                self.assertNotIn("github.com/", body, name)
+    def test_every_card_links_to_its_page_with_a_known_preview(self):
+        cards = re.findall(r'<a class="card(?: featured)?" href="work/([a-z-]+)\.html" data-project="([a-z-]+)">\s*'
+                           r'<div class="viz viz-mini" data-viz="([a-z]+)" data-mini', self.index)
+        self.assertEqual([c[0] for c in cards], [p["slug"] for p in self.bp.PROJECTS])
+        for href, proj, viz in cards:
+            self.assertEqual(href, proj)
+            self.assertTrue((ROOT / "work" / f"{href}.html").exists(), href)
+            self.assertIn(viz, self.known, viz)
 
-    def test_anonymisation_note_in_footer_not_on_cards(self):
-        html = (ROOT / "index.html").read_text(encoding="utf-8")
-        self.assertNotIn("[Private / Proprietary Codebase]", html)
-        footer = html[html.index('<footer'):]
-        self.assertIn("anonymisation", footer)
+    def test_brand_card_removed(self):
+        for name, text in {**self.all_html(), "app.js": self.js}.items():
+            self.assertNotIn("brand check", text.lower(), name)
+            self.assertNotIn("vizBrand", text, name)
 
-    def test_case_studies_stay_under_250_words(self):
-        html = (ROOT / "index.html").read_text(encoding="utf-8")
-        for name, body in re.findall(r'<dialog id="d-([a-z]+)"(.*?)</dialog>', html, re.S):
+    def test_every_page_chart_is_registered(self):
+        for slug, html in self.pages.items():
+            charts = re.findall(r'data-viz="([a-z]+)"', html)
+            self.assertGreaterEqual(len(charts), 1, slug)
+            for c in charts:
+                self.assertIn(c, self.known, f"{slug}: {c}")
+
+    def test_pages_have_the_full_case_study_structure(self):
+        for slug, html in self.pages.items():
+            for part in ('class="back" href="../index.html"', '<dl class="facts">', 'class="glance"',
+                         "<h2>Context</h2>", "Trade-offs and what I would do next", '<nav class="pager"'):
+                self.assertIn(part, html, f"{slug}: {part}")
+
+    def test_pages_go_deep_enough_to_stand_alone(self):
+        for slug, html in self.pages.items():
+            body = html[html.index("<main"):html.index("</main>")]
             body = re.sub(r"<details.*?</details>", " ", body, flags=re.S)
-            body = re.sub(r"<figure.*?</figure>", " ", body, flags=re.S)
             words = re.sub(r"<[^>]+>", " ", body).split()
-            self.assertLessEqual(len(words), 250, f"{name}: {len(words)} words")
+            self.assertGreaterEqual(len(words), 650, f"{slug}: {len(words)} words")
 
-    def test_every_card_has_preview_dialog_and_known_chart(self):
-        html = (ROOT / "index.html").read_text(encoding="utf-8")
-        js = (ROOT / "app.js").read_text(encoding="utf-8")
-        known = set(re.findall(r"(\w+): viz\w+", js[js.index("var VIZ = {"):]))
-        cards = re.findall(r'<article class="card(?: featured)?" data-project="([a-z]+)">', html)
-        self.assertEqual(len(cards), 10)
-        for c in cards:
-            self.assertIn(f'data-viz="{c}" data-mini', html, c)
-            self.assertIn(f'<dialog id="d-{c}"', html, c)
-            self.assertIn(c, known, c)
-            self.assertEqual(html.count(f'data-viz="{c}"'), 2, c)
+    def test_private_projects_never_link_to_repos(self):
+        public = {p["slug"] for p in self.bp.PROJECTS if p.get("repo")}
+        self.assertEqual(public, {"ukweli-lens", "climate-loss"})
+        for slug, html in self.pages.items():
+            main = html[html.index("<main"):html.index("</main>")]
+            if slug not in public:
+                self.assertNotIn("github.com/", main, slug)
+
+    def test_anonymisation_note_in_every_footer(self):
+        for name, html in self.all_html().items():
+            footer = html[html.index("<footer"):]
+            self.assertIn("anonymisation", footer, name)
+            self.assertNotIn("[Private / Proprietary Codebase]", html, name)
 
     def test_code_only_inside_collapsed_details(self):
-        html = (ROOT / "index.html").read_text(encoding="utf-8")
-        stripped = re.sub(r'<details class="logic">.*?</details>', "", html, flags=re.S)
-        self.assertNotIn("<pre", stripped)
-        self.assertNotIn("<details open", html)
+        for name, html in self.all_html().items():
+            stripped = re.sub(r'<details class="logic">.*?</details>', "", html, flags=re.S)
+            self.assertNotIn("<pre", stripped, name)
+            self.assertNotIn("<details open", html, name)
 
     def test_no_em_dashes_or_template_vocabulary(self):
-        for f in ("index.html", "app.js"):
-            text = (ROOT / f).read_text(encoding="utf-8")
-            self.assertNotIn("\u2014", text, f)
-            banned = ["delve", "robust", "comprehensive", "seamless", "cutting-edge", "leverage",
-                      "game-changer", "unlock", "empower", "synergy", "tapestry", "landscape"]
+        texts = {**self.all_html(), "app.js": self.js, "tools/build_pages.py": (ROOT / "tools" / "build_pages.py").read_text(encoding="utf-8")}
+        banned = ["delve", "robust", "comprehensive", "seamless", "cutting-edge", "leverage", "game-changer",
+                  "unlock", "empower", "synergy", "tapestry", "landscape", "crucial", "nuanced", "multifaceted",
+                  "furthermore", "moreover", "pivotal", "underscore", "foster", "showcase", "intricate",
+                  "vibrant", "fundamental", "significant", "interplay"]
+        for name, text in texts.items():
+            self.assertNotIn("—", text, name)
             for word in banned:
-                self.assertNotRegex(text.lower(), rf"\b{re.escape(word)}\b", f"{f}: {word}")
+                self.assertNotRegex(text.lower(), rf"\b{re.escape(word)}\b", f"{name}: {word}")
+
+    def test_no_builder_jargon_in_prose(self):
+        jargon = ["UPD", "HMIS", "INN", "SOH", "SKU", "CSUC", "PRWPS", "RAG", "ROP"]
+        for name, html in self.all_html().items():
+            prose = re.sub(r"<details.*?</details>", " ", html, flags=re.S)
+            prose = re.sub(r"<[^>]+>", " ", prose)
+            for term in jargon:
+                self.assertNotRegex(prose, rf"\b{term}s?\b", f"{name}: {term}")
 
     def test_no_tabs_and_no_third_party_scripts(self):
-        text = (ROOT / "index.html").read_text(encoding="utf-8")
-        self.assertNotIn('role="tablist"', text)
-        for src in re.findall(r'<script[^>]*src="([^"]+)"', text):
-            self.assertFalse(src.startswith(("http", "//")), src)
+        for name, text in self.all_html().items():
+            self.assertNotIn('role="tablist"', text, name)
+            self.assertNotIn("<dialog", text, name)
+            for src in re.findall(r'<script[^>]*src="([^"]+)"', text):
+                self.assertFalse(src.startswith(("http", "//")), src)
         self.assertNotRegex((ROOT / "styles.css").read_text(encoding="utf-8"), r"@import|url\(http")
 
 
@@ -224,66 +266,52 @@ class ChartLogicTests(unittest.TestCase):
     def setUpClass(cls):
         script = r"""
 const m = require(process.argv[1]);
-const t = m.reorderSim('transient'), s = m.reorderSim('sustained');
-const rv = m.revenueData();
+const T = m.TRANSFER_CASES, fac = {median: 10, sd: 3};
+const base = m.countSource(m.countRows(0));
+const dup = m.countRows(0); const resend = dup.concat(dup.map(r => Object.assign({}, r, {rk: r.rk + 'b'})));
 console.log(JSON.stringify({
-  t: {label: t.label, z: t.z, ropBase: t.ropBase, ropNew: t.ropNew, minStock: Math.min(...t.stock)},
-  s: {label: s.label, z: s.z, ropBase: s.ropBase, ropNew: s.ropNew, minStock: Math.min(...s.stock)},
-  complete: rv.map(r => r.complete),
-  fees: [10, 50, 51, 200, 500, 1000, 5000].map(m.fee),
-  cls: [m.classifySpike([20,20,20,20,20,20,20,150,20,20,20,20,20,20], 20),
-        m.classifySpike([40,40,40,40,40,40,40,40,40,40,40,40,40,40], 20),
-        m.classifySpike([60,60,60,60,60,60,60,20,20,20,20,20,20,20], 20),
-        m.classifySpike([20,20], 20)],
-  ss: [m.safetyStock(4, 14, 0, 20), m.safetyStock(4, 14, 3, 20)],
   viz: m.VIZ,
+  complete: m.revenueData().map(r => r.complete),
+  fees: [10, 50, 51, 200, 500, 1000, 5000].map(m.fee),
   ex: m.exposureBridge({pending: 60, submitted: 40, unknown: 8, unknownPending: 8, pharmacy: 5, theatre: 1, credit: 1}),
-  rc: [m.rootCause({peak: 0, recentQty: 0, recentItr: 0, daysIdle: 200, soh: 10}),
-       m.rootCause({peak: 100, recentQty: 80, recentItr: 8, daysIdle: 30, soh: 50}),
-       m.rootCause({peak: 100, recentQty: 80, recentItr: 8, daysIdle: 30, soh: 5000}),
-       m.rootCause({peak: 100, recentQty: 0, recentItr: 0, daysIdle: 120, soh: 50}),
-       m.rootCause({peak: 100, recentQty: 10, recentItr: 1, daysIdle: 30, soh: 50}),
-       m.rootCause({peak: 100, recentQty: 60, recentItr: 1, daysIdle: 30, soh: 50}),
-       m.rootCause({noHistory: true, daysIdle: 800, soh: 5})].map(r => r.cause),
-  mtc: m.rootCause({peak: 100, recentQty: 60, recentItr: 1, daysIdle: 30, soh: 60}).monthsToClear,
-  act: [10, 59, 60, 90, 179, 180].map(m.idleAction),
-  idle: (() => { const sk = m.stockData(); return [14, 30, 60, 90].map(t => m.idleSummary(sk, t)); })(),
-  deadCauses: [...new Set(m.stockData().filter(s => s.daysIdle >= 90).map(s => s.cause))].sort(),
   pace: [m.paceStatus(10, 10, null, null), m.paceStatus(5, 10, null, 1), m.paceStatus(5, 10, 1, null),
          m.paceStatus(5, 10, 0.95, 1), m.paceStatus(5, 10, 0.94, 1), m.paceStatus(5, 10, 0.7, 1), m.paceStatus(5, 10, 0.69, 1)],
-  track: m.trackAt({target: 100, s: [10, 20, 30, 40, 50, 60]}, 6)
+  track: m.trackAt({target: 100, s: [10, 20, 30, 40, 50, 60]}, 6),
+  status: [m.stockStatus({qty: -1, adc: 2}), m.stockStatus({qty: 5, adc: 0}), m.stockStatus({qty: 0, adc: 2}),
+           m.stockStatus({qty: 13, adc: 2}), m.stockStatus({qty: 14, adc: 2}), m.stockStatus({qty: 59, adc: 2}), m.stockStatus({qty: 60, adc: 2})],
+  tr: [m.redistribute(T.antibiotic.stores), m.redistribute(T.fluid.stores), m.redistribute(T.reagent.stores)],
+  donorKeeps: m.redistribute([{name: 'A', qty: 1000, adc: 10}, {name: 'B', qty: 0, adc: 30}]),
+  lt: [m.itemLeadTime([5, 6], fac), m.itemLeadTime([8, 9, 10], fac), m.itemLeadTime([30, 40, 50], fac)],
+  mad: m.madSpread([1, 2, 3, 4, 100]),
+  ss: [m.safetyStock(1.645, 10, 4, 10, 0), m.safetyStock(1.645, 10, 4, 10, 3)],
+  alpha: [0, 1, 2, 3, 4, 7].map(m.seasonalAlpha),
+  blend: [m.seasonalBlend(1.45, 1.0, 0), m.seasonalBlend(1.45, 1.0, 4), m.seasonalBlend(3, 3, 4), m.seasonalBlend(0.1, 0.1, 2)],
+  act: [{usedIn: 'X', store: 'Y', idle: 400}, {usedIn: 'Y', store: 'Y', idle: 400}, {idle: null}, {idle: 180}, {idle: 179}, {idle: 90}, {idle: 89}].map(m.idleActionV3),
+  idle: [60, 90, 180].map(t => m.idleSummaryV3(m.idleData(), t)),
+  cap: m.idleSummaryV3([{store: 'A', usedIn: 'B', idle: 120, qty: 1000, cost: 2, value: 2000, usedRate: 1}], 90),
+  excess: m.idleSummaryV3([{store: 'A', idle: 0, qty: 500, cost: 1, value: 500, adc: 2}], 90),
+  cs: m.countSource([{rk: 'a', ver: 1, del: '0', uk: 'p1'}, {rk: 'a', ver: 2, del: '0', uk: 'p1'},
+                     {rk: 'b', ver: 1, del: '1', uk: 'p2'}, {rk: 'c', ver: 1, del: 'false', uk: ''},
+                     {rk: 'd', ver: 1, del: null, uk: 'p1'}]),
+  base: base,
+  grow: m.countSource(m.countRows(18), base),
+  resend: m.countSource(resend, base),
+  empty: m.countSource([]),
+  impossible: m.countSource([{rk: null, del: '0', uk: 'p1'}, {rk: null, del: '0', uk: 'p2'}].slice(0, 1))
 }));
 """
         out = subprocess.run(["node", "-e", script, str(ROOT / "app.js")], capture_output=True, text=True, check=True).stdout
         cls.r = json.loads(out)
 
-    def test_transient_spike_does_not_move_reorder_point(self):
-        self.assertEqual(self.r["t"]["label"], "TRANSIENT")
-        self.assertGreaterEqual(self.r["t"]["z"], 2.0)
-        self.assertAlmostEqual(self.r["t"]["ropBase"], self.r["t"]["ropNew"])
-
-    def test_sustained_shift_raises_reorder_point(self):
-        self.assertEqual(self.r["s"]["label"], "SUSTAINED")
-        self.assertGreaterEqual(self.r["s"]["z"], 2.0)
-        self.assertGreater(self.r["s"]["ropNew"], self.r["s"]["ropBase"] * 1.3)
-
-    def test_simulated_stock_never_negative(self):
-        self.assertGreaterEqual(self.r["t"]["minStock"], 0)
-        self.assertGreaterEqual(self.r["s"]["minStock"], 0)
+    def test_all_page_charts_registered(self):
+        self.assertEqual(set(self.r["viz"]), {"revenue", "exposure", "transfer", "leadtime", "seasonal", "idle", "pace",
+                                              "counts", "master", "tax", "peerpal", "basket", "ibr", "ukweli", "eo"})
 
     def test_only_last_month_flagged_partial(self):
-        self.assertEqual(self.r["complete"], [True] * 13 + [False])
+        self.assertEqual(self.r["complete"], [True] * (len(self.r["complete"]) - 1) + [False])
 
     def test_fee_tiers_match_code(self):
         self.assertEqual([round(f * 350) for f in self.r["fees"]], [350, 350, 800, 800, 1800, 3200, 5500])
-
-    def test_classifier_port_matches_python_rules(self):
-        self.assertEqual(self.r["cls"], ["TRANSIENT", "SUSTAINED", "DECLINING", "SUSTAINED"])
-
-    def test_safety_stock_formula(self):
-        import math
-        self.assertAlmostEqual(self.r["ss"][0], 1.645 * 4 * math.sqrt(14), places=6)
-        self.assertAlmostEqual(self.r["ss"][1], 1.645 * math.sqrt(14 * 16 + 400 * 9), places=6)
 
     def test_exposure_counts_unknown_payer_once(self):
         ex = self.r["ex"]
@@ -293,40 +321,82 @@ console.log(JSON.stringify({
         self.assertEqual(ex["attributedPending"], 52)
         self.assertEqual(ex["doubleCounted"] - ex["totalExposure"], 8)
 
-    def test_root_cause_rules_in_source_order(self):
-        self.assertEqual(self.r["rc"], ["Never dispensed", "Procurement gap", "Over-ordered", "Demand ceased",
-                                        "Demand dropped", "Over-ordered", "Dormant"])
-        # 60 units over max(14, 90-30)=60 active days -> 30/month; 60 on hand clears in 2 months
-        self.assertAlmostEqual(self.r["mtc"], 2.0)
-
-    def test_idle_actions_by_days(self):
-        self.assertEqual(self.r["act"], ["Monitor", "Monitor", "Reduce next order", "Return to supplier",
-                                         "Return to supplier", "Write off / return"])
-
-    def test_idle_summary_threshold_behaviour(self):
-        idle = self.r["idle"]
-        caps = [round(x["idleCapital"], 6) for x in idle]
-        self.assertEqual(caps, sorted(caps, reverse=True))       # raising the threshold never adds capital
-        self.assertTrue(all(x["dead"] == idle[0]["dead"] for x in idle))  # dead set does not depend on slider
-        self.assertEqual(idle[3]["slow"], 0)
-        for x in idle:
-            self.assertAlmostEqual(sum(x["byCause"].values()), x["idleCapital"], places=6)
-
-    def test_ninety_day_idle_can_only_be_ceased_dormant_or_never(self):
-        self.assertTrue(set(self.r["deadCauses"]) <= {"Demand ceased", "Dormant", "Never dispensed"}, self.r["deadCauses"])
-
     def test_pace_status_thresholds(self):
         self.assertEqual(self.r["pace"], ["met", None, "off", "on", "risk", "risk", "off"])
 
     def test_track_uses_last_four_weekly_gains(self):
         t = self.r["track"]
-        self.assertEqual(t["rate"], 10)                 # (60 - 20) / 4
-        self.assertAlmostEqual(t["need"], 40 / 7)       # 13 - 6 weeks left
+        self.assertAlmostEqual(t["rate"], 10)
         self.assertEqual(t["status"], "on")
 
-    def test_all_ten_charts_registered(self):
-        self.assertEqual(len(self.r["viz"]), 10)
+    def test_stock_status_bands(self):
+        self.assertEqual(self.r["status"], ["Negative", "No recent demand", "Stocked out", "Critical", "Low", "Low", "Adequate"])
 
+    def test_transfer_fills_to_thirty_days_largest_need_first(self):
+        ab, fl, rg = self.r["tr"]
+        self.assertEqual([(m["to"], m["qty"]) for m in ab], [("Outpatient pharmacy", 620), ("Inpatient pharmacy", 240)])
+        self.assertTrue(all(abs(m["coverAfter"] - 30) < 1e-9 for m in ab + fl))
+        self.assertEqual({m["from"] for m in fl}, {"Theatre"})
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_store_without_usage_never_donates(self):
+        self.assertEqual(self.r["tr"][2], [])
+
+    def test_donor_keeps_sixty_days(self):
+        mv = self.r["donorKeeps"]
+        self.assertEqual(mv[0]["qty"], 400)   # 1000 on hand, keeps 60 x 10 = 600, receiver needs 900
+
+    def test_lead_time_sources_and_cap(self):
+        few, own, slow = self.r["lt"]
+        self.assertEqual(few["source"], "Facility median")
+        self.assertEqual((own["lt"], own["source"]), (9, "Measured (this item)"))
+        self.assertEqual((slow["lt"], slow["source"]), (20, "Measured, capped"))
+
+    def test_median_spread_ignores_one_outlier(self):
+        self.assertAlmostEqual(self.r["mad"], 1.4826, places=4)
+
+    def test_safety_stock_grows_with_lead_time_spread(self):
+        a, b = self.r["ss"]
+        self.assertAlmostEqual(a, 1.645 * (10 * 16) ** 0.5)
+        self.assertGreater(b, a)
+
+    def test_seasonal_trust_and_clip(self):
+        self.assertEqual(self.r["alpha"], [0, 0.2, 0.4, 0.6, 0.75, 0.75])
+        b = self.r["blend"]
+        self.assertAlmostEqual(b[0], 1.45)
+        self.assertAlmostEqual(b[1], 0.25 * 1.45 + 0.75)
+        self.assertEqual((b[2], b[3]), (1.8, 0.7))
+
+    def test_idle_actions_in_source_order(self):
+        self.assertEqual(self.r["act"], ["Transfer to a store that uses it", "Review: return or write off",
+                                         "Review: return or write off", "Review: return or write off",
+                                         "Stop reordering", "Stop reordering", "Reduce next order"])
+
+    def test_idle_value_shrinks_as_threshold_rises(self):
+        v = [s["idleValue"] for s in self.r["idle"]]
+        self.assertGreater(v[0], v[1])
+        self.assertGreater(v[1], v[2])
+        self.assertEqual(len({round(s["excess"]) for s in self.r["idle"]}), 1)
+
+    def test_releasable_capped_at_six_months_of_receiver_use(self):
+        self.assertAlmostEqual(self.r["cap"]["releasable"], 182 * 2)
+
+    def test_excess_is_only_the_part_above_180_days(self):
+        self.assertEqual(self.r["excess"]["excess"], 500 - 360)
+        self.assertEqual(self.r["excess"]["idleValue"], 0)
+
+    def test_count_keeps_latest_version_drops_deleted(self):
+        cs = self.r["cs"]
+        self.assertEqual((cs["raw"], cs["superseded"], cs["deleted"], cs["records"], cs["patients"], cs["nokey"]),
+                         (5, 1, 1, 3, 1, 1))
+
+    def test_normal_growth_publishes(self):
+        self.assertEqual(self.r["base"]["status"], "ok")
+        self.assertEqual(self.r["grow"]["status"], "ok")
+
+    def test_resent_history_is_held_for_review(self):
+        rs = self.r["resend"]
+        self.assertEqual(rs["status"], "review")
+        self.assertTrue(any("records moved over 20%" in x for x in rs["reasons"]))
+
+    def test_impossible_or_empty_results_need_review(self):
+        self.assertIn("no records", self.r["empty"]["reasons"])

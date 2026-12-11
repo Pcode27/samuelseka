@@ -1,0 +1,66 @@
+  <article class="prose">
+    <h2>Context</h2>
+    <p>A multi-store grocery and convenience chain with a bakery and food lines wanted to answer three questions from its own till and stock data: which products should we bundle or promote together in each store, what should we reorder this week before it runs out, and where is cash tied up in slow stock. I built a three-page dashboard for leadership and the buying team over six and a half months of data.</p>
+
+    <h2>The problem</h2>
+    <ul>
+      <li><strong>Popular items pair with everything.</strong> Carrier bags and white bread appear in so many baskets that a simple "bought together" count ranks them first for every product, which tells nobody anything.</li>
+      <li><strong>Sales and stock live in different systems</strong>, joined to stores through a bridge table, with unpaid sale lines, zero and negative amounts, blank names and a placeholder product mixed in.</li>
+      <li><strong>Non-products sit among products.</strong> Delivery, transport and service charges appear in the stock data and would trigger stock-out alerts.</li>
+      <li><strong>A good pair can still be a bad promotion</strong> if the second product is about to run out.</li>
+    </ul>
+
+    <h2>How it works</h2>
+    <ol>
+      <li><strong>Clean the baskets first.</strong> Only paid sales with positive amounts and quantities count. Names are normalised for case and spacing. Bags, staple bread lines and fee lines are excluded from the analysis.</li>
+      <li><strong>Score pairs by uplift, not by count.</strong> For each pair, the score is the share of baskets with A that also contain B, minus the share of all baskets that contain B. If B is in half of all baskets anyway, finding it in half of A's baskets means nothing. A pair must also be at least 1.2 times more likely than chance.</li>
+      <li><strong>Demand enough evidence.</strong> A product must appear in at least 10 baskets, and a pair in at least 5 shared baskets in a store. Pairs are kept with 20 or more shared baskets, or 5 or more with a strong uplift. Confidence is high at 50 shared baskets and medium at 20.</li>
+      <li><strong>Global baseline, store-level pairs.</strong> How often a product sells is measured across the chain so the baseline is stable; which products sell together is measured per store, because stores differ.</li>
+      <li><strong>Put a price on it, with the assumption in plain sight.</strong> The monthly opportunity is the number of A-baskets that would gain B, times B's average price, times an assumed 50% conversion. The assumption is a named setting, not buried in a formula. Pairs are ranked by margin, and each gets an action: "bundle deal" when confidence is high and fewer than 40% of A-buyers already pick up B, otherwise "promote together".</li>
+      <li><strong>Never promote what you cannot sell.</strong> The cross-sell page reads the stock forecast. A pair whose second product is out of stock, critical, or has no demand data is hidden with a "fix stock first" note.</li>
+      <li><strong>Forecast stock-outs from days of cover.</strong> Daily demand is the last 30 days' rate, falling back to the lifetime rate. Stock divided by demand gives days left and a predicted stock-out date. Under 7 days is critical, under 14 a warning, under 30 on watch, and over 90 days is overstocked. A rise or fall of more than 20% against the previous 30 days marks the trend.</li>
+      <li><strong>Fight the right fires first.</strong> Products are ranked A, B and C by share of revenue (the top 80% is A). The reorder list is sorted by the revenue it protects, and exports straight to a purchase-order file.</li>
+    </ol>
+    <figure>
+      <div class="viz" data-viz="basket"></div>
+      <figcaption>Illustrative pairs, scored the same way. Each dot is a pair; hover for detail and switch the stock-risk filter on and off.</figcaption>
+    </figure>
+
+    <h2>What the team gets</h2>
+    <ul>
+      <li><strong>An executive overview:</strong> revenue for the last 30 days against the 30 before, stock-outs, revenue at risk this week, a store table colour-coded at plus or minus 5%, and the top profit drivers.</li>
+      <li><strong>A cross-sell playbook:</strong> the top ideas as cards with their action, stock badge and value; a pair finder for any product; and a full table to download.</li>
+      <li><strong>An inventory risk page:</strong> a store scorecard, a revenue-at-risk grid by product rank and stock status, a 30-day stock-out calendar, the order-now list with a purchase-order export, and the overstock list showing cash tied up.</li>
+    </ul>
+    <p class="note">The chain's sales figures are confidential, so no results are shown here. The thresholds and assumptions above are the ones in the code.</p>
+
+    <h2>Trade-offs and what I would do next</h2>
+    <ul>
+      <li><strong>The 50% conversion and the 37-day reorder cover are assumptions</strong>, not measurements. The next step is to log which suggestions were acted on and measure the real conversion.</li>
+      <li><strong>Mixing a chain-wide baseline with store-level pairs</strong> understates the store-level probability for products sold in many stores. Computing both sides per store, with a minimum store volume, is the cleaner version.</li>
+      <li><strong>Negative stock is read as positive</strong>, which hides recording errors. It should be flagged, as in the hospital inventory work.</li>
+      <li><strong>The analysis date is fixed to the end of the data extract</strong>, so this is a snapshot, not a live feed, even though queries are cached hourly.</li>
+      <li><strong>"Actioned" ticks live only in the browser session.</strong> Saving them would turn the playbook into a record of what was tried.</li>
+    </ul>
+
+    <details class="logic"><summary>Inspect sanitized logic: pair scoring</summary>
+<pre><code>WITH pairs AS (
+  SELECT a.product AS product_a, b.product AS product_b, a.store,
+         COUNT(DISTINCT a.basket_id) AS both_n
+  FROM items a
+  JOIN items b ON a.basket_id = b.basket_id
+              AND a.store = b.store
+              AND a.product &lt; b.product
+  GROUP BY 1, 2, 3
+  HAVING COUNT(DISTINCT a.basket_id) &gt;= 5
+)
+SELECT p.*, p.both_n * 1.0 / fa.n                    AS p_b_given_a,
+       p.both_n * 1.0 / fa.n - fb.p                  AS uplift,
+       (p.both_n * 1.0 / fa.n) / NULLIF(fb.p, 0)     AS lift
+FROM pairs p
+JOIN freq fa ON fa.product = p.product_a
+JOIN freq fb ON fb.product = p.product_b
+WHERE p.both_n * 1.0 / fa.n &gt; fb.p
+  AND (p.both_n * 1.0 / fa.n) / NULLIF(fb.p, 0) &gt; 1.2;</code></pre>
+    </details>
+  </article>

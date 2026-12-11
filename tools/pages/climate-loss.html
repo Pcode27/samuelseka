@@ -1,0 +1,65 @@
+  <article class="prose">
+    <h2>Context</h2>
+    <p>Floods and heat damage vehicles held in stock by manufacturers and dealers. Insurers, and the businesses holding that stock, want to know how much loss to expect on a given day from the weather and from the vehicle and cover involved. Free satellite-era climate records go back decades, so the question was how far they help predict daily loss around Nairobi.</p>
+
+    <h2>The problem</h2>
+    <ul>
+      <li><strong>The data lives in two worlds.</strong> Weather comes as gridded global layers in kelvin and metres; losses come as a daily business table in US dollars.</li>
+      <li><strong>Downloading imagery is slow and unnecessary.</strong> Only two numbers per day were needed: temperature and rainfall at the site.</li>
+      <li><strong>Model choice needed evidence</strong>, not habit: the relationships were expected to be non-linear, but that had to be shown against simpler baselines.</li>
+    </ul>
+
+    <h2>How it works</h2>
+    <ol>
+      <li><strong>A gap-free weather record.</strong> I used ERA5-Land, a historical weather record that blends satellite, station and physics-model data into a complete daily grid at about 11 km, through Google Earth Engine. The window is January 2015 to the end of June 2025.</li>
+      <li><strong>Do the work on Google's servers.</strong> Unit conversion (kelvin to Celsius, metres to millimetres) and averaging at the site run inside Earth Engine, so only a two-column daily table comes back: 3,834 days with no gaps.</li>
+      <li><strong>Keep every weather day.</strong> The loss records are joined onto the weather table, not the other way round, so no climate day is dropped. Vehicle type becomes yes/no columns.</li>
+      <li><strong>Compare model families fairly.</strong> A random forest, gradient boosting and XGBoost were each trained with default settings and then tuned with a grid search: many setting combinations, each tested on five held-back slices of the training data. All are scored on the same 30% of days held out for a final test.</li>
+      <li><strong>Check what the model leans on.</strong> Feature importance from the random forest shows which inputs drive its predictions.</li>
+    </ol>
+    <figure>
+      <div class="viz" data-viz="eo"></div>
+      <figcaption>R² on the held-out days, as printed in the notebook. Hover for the typical dollar error. *Linear regression and SVR results appear in the final table, but the cells that trained them are no longer in the notebook.</figcaption>
+    </figure>
+
+    <h2>Results</h2>
+    <div class="numbers">
+      <div><b>0.836</b><span>R² for the tuned random forest on held-out days</span></div>
+      <div><b>$6,856</b><span>typical error (RMSE), against $10,669 for linear regression</span></div>
+      <div><b>~5%</b><span>of the model's weight on temperature</span></div>
+    </div>
+    <ul>
+      <li>The three tree-based models end up close together, between 0.827 and 0.836 R² after tuning. Tuning helped XGBoost most, from 0.799 to 0.827.</li>
+      <li>Linear regression reached 0.603, which supports the idea that the relationships are non-linear. SVR scored below zero, most likely because the inputs were never scaled, which that method needs.</li>
+      <li>The model's top inputs are the base loss value (40% of importance), the probability of cover being used (20%), a flood-risk flag (18%) and the vehicle's depreciation timeline (11%). Temperature is fifth at about 5%, with rainfall below it.</li>
+    </ul>
+
+    <h2>Trade-offs and what I would do next</h2>
+    <p>What the results do and do not show:</p>
+    <ul>
+      <li><strong>The climate signal is small.</strong> Most of the predictive power comes from business inputs, and the flood flag comes from the loss records, not from the rainfall data. The honest headline is that site-level weather adds little on top of what the insurer already records.</li>
+      <li><strong>The test is optimistic for forecasting.</strong> Days were split at random, not by date, so the model was tested on days surrounded by days it trained on. A forecast should be tested on later dates only.</li>
+      <li><strong>Base loss may not be known in advance.</strong> If it is not, the model is using information it would not have at prediction time.</li>
+      <li><strong>Weather is sampled at one point.</strong> On a map, the point used sits roughly 100 km east of the city's bounding box, which should be corrected to the actual stock locations.</li>
+      <li><strong>The loss data is not in the repository</strong>, so the results cannot be re-run from the public code alone.</li>
+    </ul>
+    <h3>Next steps</h3>
+    <p>Split by date, drop or lag the base-loss input, derive flood risk from the rainfall record itself (for example, rainfall over the previous three to seven days), sample weather at each real yard, and compare against a naive baseline so the gain from the model is clear.</p>
+
+    <details class="logic"><summary>Inspect sanitized logic: server-side unit conversion</summary>
+<pre><code>def process_daily(image):
+    """Convert one ERA5-Land daily image to Celsius and millimetres, server-side."""
+    temp_c = image.select("temperature_2m").subtract(273.15).rename("temp_c")
+    precip_mm = image.select("total_precipitation_sum").multiply(1000).rename("precip_mm")
+    return temp_c.addBands(precip_mm).copyProperties(image, ["system:time_start"])
+
+daily = (ee.ImageCollection("ECMWF/ERA5_LAND/DAILY_AGGR")
+         .filterDate("2015-01-01", "2025-07-01")
+         .map(process_daily))
+
+def sample(image):
+    stats = image.reduceRegion(ee.Reducer.mean(), site, scale=11132)
+    return ee.Feature(None, stats).set("date", image.date().format("YYYY-MM-dd"))</code></pre>
+    </details>
+    <p><a href="https://github.com/Pcode27/Predictive-Earth-Observation-For-Resilient-Automotive-Manufacturing-Dealership">Source on GitHub</a></p>
+  </article>

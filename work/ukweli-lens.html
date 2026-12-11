@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ukweli Lens: checking claims in English, Swahili and Sheng · Samuel Seka</title>
+<meta name="description" content="A claim checker that looks up trusted Kenyan sources first, explains its working, and flags dangerous language separately from false language.">
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="../styles.css">
+<script src="../app.js" defer></script>
+</head>
+<body class="case-page">
+
+<header class="page-head">
+  <div class="container">
+    <a class="back" href="../index.html">All work</a>
+    <p class="eyebrow">Applied NLP · Fact-checking</p>
+    <h1>Ukweli Lens: checking claims in English, Swahili and Sheng</h1>
+    <p class="standfirst">An API for Kenyan fact-checkers and moderators working on online abuse against women and on ethnic incitement. It checks a claim against official documents and trusted Kenyan sites, says whether the evidence supports or contradicts it, and separately flags language that is dangerous whether or not it is true.</p>
+    <dl class="facts"><div><dt>Role</dt><dd>Sole author</dd></div><div><dt>Used by</dt><dd>Built for fact-checkers and moderators (prototype)</dd></div><div><dt>Stack</dt><dd>Django REST, ChromaDB, sentence embeddings, RoBERTa-MNLI, spaCy</dd></div><div><dt>Status</dt><dd>Working prototype; source is public</dd></div></dl>
+  </div>
+</header>
+
+<main class="container" id="main">
+  <section class="glance" aria-label="At a glance"><div><h2>The problem</h2><p>Global fact-checkers miss local slang and coded language, and a general model cannot tell a plain falsehood from a statement that could get someone hurt.</p></div><div><h2>What I built</h2><p>A pipeline that searches a local library of official documents by meaning, falls back to a site-restricted web search with translation, scores each passage for support or contradiction, and applies a separate harm discount.</p></div><div><h2>The outcome</h2><p>Every verdict comes with the evidence, the arithmetic behind the score, and the right helpline when the claim touches gender-based violence or incitement.</p></div></section>
+  <article class="prose">
+    <h2>Context</h2>
+    <p>Ukweli means "truth" in Swahili. The tool is for Kenyan fact-checkers, moderators and NGOs dealing with two kinds of harmful content: online abuse aimed at women and girls, and political or ethnic incitement. They need to know two separate things about a claim: is it supported by trusted sources, and is it dangerous enough to escalate, whether or not it is true.</p>
+
+    <h2>The problem</h2>
+    <ul>
+      <li><strong>Language.</strong> Claims arrive in English, Kiswahili and Sheng, and the same claim can switch language mid-sentence. Tools built for English miss local slang and coded words, including slurs that carry a history of violence.</li>
+      <li><strong>Evidence.</strong> The best evidence sits in official Kenyan documents (economic surveys, gender-violence studies, national strategies), rarely worded the way a social media claim is.</li>
+      <li><strong>True and dangerous are different questions.</strong> A general model asked "is this true?" cannot tell a plain falsehood from a statement that could get someone hurt.</li>
+    </ul>
+
+    <h2>How it works</h2>
+    <ol>
+      <li><strong>A local library searched by meaning.</strong> Seven official documents are split into overlapping passages of about 1,000 characters, turned into numeric fingerprints of meaning, and stored in a vector database. A claim is matched to the three closest passages.</li>
+      <li><strong>Trusted web search when the library has nothing.</strong> If even the closest passage is not close enough, the claim goes to a web search restricted to government sites, the national statistics office, fact-checking organisations and established Kenyan news outlets. If the full sentence finds nothing, it retries with just the names and numbers in the claim, and then with the claim translated into English.</li>
+      <li><strong>Each passage votes: supports, contradicts or neither.</strong> A natural-language inference model, trained to decide whether one text backs up or contradicts another, reads each passage against the claim. Each vote is weighted by how relevant the passage is, and passages that are barely related are set aside instead of voting. The weighted votes give the verdict.</li>
+      <li><strong>A separate harm check.</strong> A keyword spotter looks for phrases in three areas: gender-based violence, incitement and disinformation. Hits produce a harm discount that lowers the confidence score but never changes the verdict. A toxic claim with no evidence stays "inconclusive", with its risk flagged, instead of being called false.</li>
+      <li><strong>It shows its working and says what to do.</strong> The response includes the evidence passages, the arithmetic behind the score, the phrases that triggered the harm check, and the right referral: a gender-violence helpline, a legal aid organisation, a recovery centre, or the national cohesion commission's reporting line.</li>
+      <li><strong>Built to fail politely.</strong> Models load once when the service starts. If one cannot load, the API returns "service unavailable" instead of a wrong answer.</li>
+    </ol>
+    <figure>
+      <div class="viz" data-viz="ukweli"></div>
+      <figcaption>The request path. Switch to a weak library match to see the web fallback.</figcaption>
+    </figure>
+
+    <h2>Where it stands</h2>
+    <p>Ukweli Lens is a working prototype with an explainable design. It has not been scored against a labelled set of claims, so I do not quote an accuracy figure. The README lists three hand-run checks: a factual question about the cost of gender-based violence, a victim-blaming phrase that should come back inconclusive with a harm discount, and a known ethnic slur.</p>
+
+    <h2>Trade-offs and what I would do next</h2>
+    <ul>
+      <li><strong>The library and the queries use different embedding models.</strong> Both produce vectors of the same length, so nothing crashes, but their distances are not comparable, and the local library is probably being bypassed in favour of the web. One shared model setting and a re-index is the first fix.</li>
+      <li><strong>The inference model reads English only</strong>, and translation happens only on the web-search path. Translating the claim before scoring, or switching to a multilingual inference model, would treat Swahili and Sheng claims fairly.</li>
+      <li><strong>Web results are trusted at a fixed high weight</strong>, whatever their relevance. They should be scored the same way as library passages.</li>
+      <li><strong>The keyword lists are blunt.</strong> They include politicians' names and everyday words, so neutral political claims pick up a harm discount. Phrase-level patterns reviewed by local moderators would cut those false hits.</li>
+      <li><strong>There is no test suite or evaluation set yet.</strong> A few hundred labelled claims in all three languages is the step that would turn this from a prototype into something a newsroom could rely on.</li>
+    </ul>
+
+    <details class="logic"><summary>Inspect sanitized logic: scoring a claim</summary>
+<pre><code>total = 0.0
+for passage, quality in evidence:               # quality = 1 - distance (library) or fixed (web)
+    if quality &lt; 0.4:
+        stance = "NEUTRAL (IRRELEVANT)"         # too far off-topic to vote
+        continue
+    label = nli(premise=passage, hypothesis=claim)   # CONTRADICTION / NEUTRAL / ENTAILMENT
+    stance = {"ENTAILMENT": 1, "CONTRADICTION": -1}.get(label, 0)
+    total += stance * quality
+
+verdict = "VERIFIED (SUPPORTED)" if total &gt; 0.25 else "FALSE (REFUTED)" if total &lt; -0.25 else "INCONCLUSIVE"
+penalty = min(1.0, (0.75 * high_risk_hits + 0.25 * disinfo_hits) / 3)
+score = total * (1 - penalty)                  # harm lowers confidence, never the verdict</code></pre>
+    </details>
+    <p><a href="https://github.com/Pcode27/Ukweli_Lens">Source on GitHub</a></p>
+  </article>
+  <nav class="pager" aria-label="More case studies"><a class="prev" href="peerpal-safety.html"><span>Previous</span>Crisis detection for an AI mental-health companion</a><a class="next" href="climate-loss.html"><span>Next</span>Climate data and expected vehicle losses</a></nav>
+</main>
+
+<div id="tip" class="tip" role="status" hidden></div>
+
+<footer class="site-footer">
+  <div class="container">
+    <p><strong>A note on anonymisation.</strong> Most of this work was built for organisations under confidentiality, and its code is private. Organisation names, schemas, endpoints and business figures are removed, and code excerpts are rewritten with identifiers replaced. Charts marked illustrative run synthetic data through the same rules as the real system; every other number comes from the code, its committed output or its own documentation.</p>
+    <p>Samuel Seka · <a href="mailto:samuelseka27@gmail.com">samuelseka27@gmail.com</a> · <a href="https://github.com/Pcode27">github.com/Pcode27</a></p>
+  </div>
+</footer>
+</body>
+</html>

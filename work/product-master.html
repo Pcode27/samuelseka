@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One product list for four hospitals · Samuel Seka</title>
+<meta name="description" content="Four hospitals named the same tablet in different ways, so group reports either counted it twice or missed it.">
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="../styles.css">
+<script src="../app.js" defer></script>
+</head>
+<body class="case-page">
+
+<header class="page-head">
+  <div class="container">
+    <a class="back" href="../index.html">All work</a>
+    <p class="eyebrow">Data engineering · Four hospitals</p>
+    <h1>One product list for four hospitals</h1>
+    <p class="standfirst">A pipeline that reads each hospital&#x27;s own product catalogue and maps every medicine to one master product, defined by its generic drug name, its dose and its form. It made group-wide questions possible for the first time: how much of this drug do we hold, use and buy across all four sites?</p>
+    <dl class="facts"><div><dt>Role</dt><dd>Sole author</dd></div><div><dt>Used by</dt><dd>Pharmacy and supply-chain analytics across four hospitals</dd></div><div><dt>Stack</dt><dd>Python, SQL, regular expressions, cloud data warehouse</dd></div><div><dt>Status</dt><dd>Pipeline complete; loading held for human review of the unmatched list</dd></div></dl>
+  </div>
+</header>
+
+<main class="container" id="main">
+  <section class="glance" aria-label="At a glance"><div><h2>The problem</h2><p>Each hospital typed its own names: brand names, generic names, typos, pack sizes. Medicines sat in the same lists as lab reagents, furniture and repair jobs.</p></div><div><h2>What I built</h2><p>A pipeline that keeps the latest version of each product, sorts items into medicines and everything else, and matches medicines to a generic name through a hand-built brand dictionary, then assigns one master ID per drug, dose and form.</p></div><div><h2>The outcome</h2><p>1,680 master products from 17,086 rows, with 28 found in all four hospitals. Every match carries its method and a confidence score, and the 1,739 medicines it could not match go to a review queue instead of being guessed.</p></div></section>
+  <article class="prose">
+    <h2>Context</h2>
+    <p>A hospital group keeps four facilities' data in one warehouse, but each hospital maintains its own product catalogue. Pharmacy and supply-chain managers wanted to compare stock, use, purchasing and stock-outs for the same medicine across sites. Without a shared product list, a group report either counts a drug twice under two names or misses it entirely.</p>
+
+    <h2>The problem</h2>
+    <p>The same antibiotic tablet appeared as a short name with a strength at one hospital, a brand name followed by the generic name at another, and a full generic name with a pharmacopoeia suffix at a third. On top of naming differences:</p>
+    <ul>
+      <li>the catalogues arrive as raw event records holding nested product data, with soft deletions and several versions of the same product</li>
+      <li>medicines share the list with lab reagents, medical supplies and non-clinical items such as furniture, signage and building repairs</li>
+      <li>names contain typos, pack sizes, notes in brackets and combination products</li>
+    </ul>
+
+    <h2>How it works</h2>
+    <ol>
+      <li><strong>One extract for every hospital.</strong> All four share the same raw event shape, so one query, parameterised by facility, unpacks the nested product records, drops deleted and blank names, and keeps only the newest version of each product.</li>
+      <li><strong>Remove duplicates within each hospital only.</strong> Names are normalised and repeated entries collapsed per hospital, with a count of how many were merged. Merging across hospitals is left to the master-ID step, where it can be checked.</li>
+      <li><strong>Sort medicines from everything else.</strong> Keyword rules class each item as a medicine, lab item, equipment or other. Any item later matched to a generic drug name is moved to medicines, which corrects the keyword rules' misses.</li>
+      <li><strong>Match to the international generic name in ranked steps.</strong> First a hand-built dictionary of roughly 600 brand names and common misspellings, grouped by therapeutic class (confidence 85). Then a name that starts with a generic name (95). Then a name that contains one anywhere (80). Generic names are tried longest first, so a short name cannot claim part of a longer compound name, and whole-word matching stops partial hits.</li>
+      <li><strong>Pull out the dose and form</strong> (500 mg, tablet, syrup, injection) with regular expressions. Missing parts become "unspecified" rather than being guessed.</li>
+      <li><strong>One master ID per generic name, dose and form.</strong> Different strengths and forms are different products clinically, so they stay separate.</li>
+      <li><strong>Three outputs and a validation report.</strong> A map from every local product to its master product, a review queue of medicines that could not be matched, and the master product table itself. Loading into the warehouse is switched off by design until a person has worked through the review queue.</li>
+    </ol>
+    <figure>
+      <div class="viz" data-viz="master"></div>
+      <figcaption>Real counts from the pipeline's committed output. Hover a bar for detail.</figcaption>
+    </figure>
+
+    <h2>Results</h2>
+    <div class="numbers">
+      <div><b>17,086</b><span>product rows after removing duplicates within each hospital</span></div>
+      <div><b>1,680</b><span>master products, covering 342 generic drugs</span></div>
+      <div><b>28</b><span>master products stocked by all four hospitals</span></div>
+    </div>
+    <ul>
+      <li>4,658 rows were classed as medicines. 2,919 of them (62%) were matched to a generic name: 1,655 through the brand dictionary, 1,114 by a name starting with the generic name and 150 by a name containing it.</li>
+      <li>The 1,739 unmatched medicines went to the review queue rather than being force-matched.</li>
+      <li>Match rates ranged from 83% at the smallest catalogue to 54% at the largest, which is where the review effort should go.</li>
+      <li>Of the 1,680 master products, 81 appear in three hospitals, 350 in two and 1,221 in only one. That spread is itself useful: it shows how little the hospitals' formularies overlap.</li>
+    </ul>
+
+    <h2>Trade-offs and what I would do next</h2>
+    <ul>
+      <li><strong>Rules, not a model.</strong> Every match carries its method and a confidence score, so a pharmacist can audit it. The cost is coverage: the dictionary only knows the brands someone typed in.</li>
+      <li><strong>The keyword classifier misses some medicines.</strong> It looks for "TABLET" but not "TABLETS", and for "MG" only as a separate word, so "40MG" slips through. More than a thousand items classed as "other" contain a dose pattern. Fixing the patterns is the first next step.</li>
+      <li><strong>Combination products collapse to their first ingredient</strong> and pick up the first strength found. The validation report lists several hundred candidates for review but does not split them yet.</li>
+      <li><strong>The pipeline's own duplicate check does not pass yet.</strong> It expects no two non-combination rows in one hospital to share a master ID, and several hundred do, mostly because strengths are not normalised ("1G" and "1GM" stay separate). I would normalise units before treating the output as final.</li>
+      <li><strong>Master IDs are assigned by sort order</strong>, so they can change between runs. A stable ID from a hash of the key would let other tables join to it safely.</li>
+    </ul>
+
+    <details class="logic"><summary>Inspect sanitized logic: ranked generic-name matching</summary>
+<pre><code>def match_generic(name_norm):
+    """Return (generic_name, match_type, confidence)."""
+    upper = name_norm.upper()
+    for brand, generic in BRAND_TO_GENERIC.items():
+        if re.search(r'(^|\s)' + re.escape(brand.upper()) + r'(\s|$)', upper):
+            return generic, 'brand_lookup', 85
+    for generic in GENERIC_NAMES:            # sorted longest first
+        if re.search(r'^' + re.escape(generic.upper()) + r'(\s|$|[0-9])', upper):
+            return generic, 'generic_first', 95
+    for generic in GENERIC_NAMES:
+        if re.search(r'\b' + re.escape(generic.upper()) + r'\b', upper):
+            return generic, 'generic_contains', 80
+    return None, 'unmapped', 0</code></pre>
+    </details>
+  </article>
+  <nav class="pager" aria-label="More case studies"><a class="prev" href="internal-reporting.html"><span>Previous</span>Company goals and an auditable patient count</a><a class="next" href="tax-reconciliation.html"><span>Next</span>Finding under-declared income across tax systems</a></nav>
+</main>
+
+<div id="tip" class="tip" role="status" hidden></div>
+
+<footer class="site-footer">
+  <div class="container">
+    <p><strong>A note on anonymisation.</strong> Most of this work was built for organisations under confidentiality, and its code is private. Organisation names, schemas, endpoints and business figures are removed, and code excerpts are rewritten with identifiers replaced. Charts marked illustrative run synthetic data through the same rules as the real system; every other number comes from the code, its committed output or its own documentation.</p>
+    <p>Samuel Seka · <a href="mailto:samuelseka27@gmail.com">samuelseka27@gmail.com</a> · <a href="https://github.com/Pcode27">github.com/Pcode27</a></p>
+  </div>
+</footer>
+</body>
+</html>

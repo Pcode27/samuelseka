@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revenue and inventory intelligence for a hospital group · Samuel Seka</title>
+<meta name="description" content="One decision tool for finance and pharmacy: where revenue is going, who owes what, and what to order, move or stop buying in every store.">
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="../styles.css">
+<script src="../app.js" defer></script>
+</head>
+<body class="case-page">
+
+<header class="page-head">
+  <div class="container">
+    <a class="back" href="../index.html">All work</a>
+    <p class="eyebrow">Business intelligence · Hospital group · Most recent</p>
+    <h1>Revenue and inventory intelligence for a hospital group</h1>
+    <p class="standfirst">A decision tool for the finance and pharmacy teams of a private hospital group. It answers three questions every week: is revenue really moving, how much money is owed and who has to act on it, and what should each store order, move or stop buying. Every number on screen comes from a rule that is written down, so a manager can act on it without second-guessing the data.</p>
+    <dl class="facts"><div><dt>Role</dt><dd>Senior data scientist. Designed and built both parts end to end</dd></div><div><dt>Used by</dt><dd>Finance, pharmacy and hospital leadership</dd></div><div><dt>Stack</dt><dd>Python, SQL, Streamlit, Plotly, cloud data warehouse</dd></div><div><dt>Status</dt><dd>Part of the group&#x27;s internal analytics app. Inventory rebuilt in November 2026 on the hospital&#x27;s newer data feed</dd></div></dl>
+  </div>
+</header>
+
+<main class="container" id="main">
+  <section class="glance" aria-label="At a glance"><div><h2>The problem</h2><p>Revenue seemed to collapse at every month end, money owed was counted twice, and pharmacy ordered without measured lead times or real unit costs.</p></div><div><h2>What I built</h2><p>A revenue view that knows when a month is still in progress and shows each shilling owed once. Beside it, an inventory engine that measures lead times from real deliveries, plans for seasonal disease peaks and moves stock between stores before buying more.</p></div><div><h2>The outcome</h2><p>Finance and pharmacy work from one warehouse with rules they can check. Every alert says why it fired, and the AI summary may only repeat numbers the rules produced.</p></div></section>
+  <article class="prose">
+    <h2>Context</h2>
+    <p>The client is a private hospital group. The hospital in this case study has a main store and several dispensing points: outpatient and inpatient pharmacies, theatre, wards and a laboratory. Its records system sends visits, bills, payments, insurance claims, prescriptions and every stock movement to a cloud data warehouse.</p>
+    <p>Two teams needed answers from that data. Finance wanted to know whether revenue was rising or falling and how much money was still owed. Pharmacy wanted to know what to order, what was running out, and how much cash was sitting on shelves. I built one tool with two parts so both teams read the same numbers under the same rules.</p>
+
+    <h2>Part 1: Revenue</h2>
+    <h3>The problem</h3>
+    <p>Three things made the raw numbers misleading.</p>
+    <ul>
+      <li><strong>The current month always looked like a collapse.</strong> On the 10th of a month the warehouse holds ten days of billing, so a chart of monthly revenue showed a cliff every time anyone opened it.</li>
+      <li><strong>Money owed was counted twice.</strong> Some unpaid bills had not yet been submitted to an insurer by the hospital, others had been submitted and were waiting for the insurer to pay. A third group, bills whose payer was not recorded, had been shown as its own bucket, but those bills already sat inside the first two. Adding it on top inflated the total.</li>
+      <li><strong>Age was measured against today.</strong> When the data feed lagged by a week, every unpaid bill looked a week older than it was.</li>
+    </ul>
+    <h3>What I built</h3>
+    <p><strong>A rule for months in progress.</strong> If the latest month has less than 75% of the median revenue of recent full months, it is marked as in progress and left out of the trend line and the month-on-month comparisons. It still shows on the chart, clearly labelled, so nobody thinks data is missing. The trend itself is a three-month rolling average, so one unusual month does not swing the story.</p>
+    <figure>
+      <div class="viz" data-viz="revenue"></div>
+      <figcaption>Illustrative data run through the same rule. Switch the rule off to see the false collapse the team used to see at every month end.</figcaption>
+    </figure>
+    <p><strong>Money owed, counted once and given an owner.</strong> Every unpaid shilling sits in exactly one place: either the hospital still has to submit the claim, or the insurer has it and the hospital has to follow up. Bills with no recorded payer are shown as a slice of those two groups, not as a third pile. That split matters because each group has a different person responsible for it. Total exposure then adds leakage, meaning revenue lost through pharmacy, theatre and credit notes. Leakage is money lost over a period rather than a balance owed, so it is added once, beside the balance.</p>
+    <figure>
+      <div class="viz" data-viz="exposure"></div>
+      <figcaption>Illustrative figures in millions. The second view shows what the old double count did to the headline.</figcaption>
+    </figure>
+    <p><strong>Ageing measured to the last date in the data</strong>, not to the calendar. A bill's age is how long it had been unpaid on the day the extract was taken, so a slow feed cannot make the book look worse than it is.</p>
+
+    <h2>Part 2: Inventory</h2>
+    <h3>The problem</h3>
+    <p>The first version of the inventory dashboard had to guess. The old data feed had no record of deliveries, so supplier lead times were inferred from jumps in stock levels. It had no unit cost, so stock was valued at the price it was dispensed at. In November 2026 the hospital moved to a newer feed that records actual deliveries, transfers between stores, purchase cost and whether each prescription was dispensed. I rebuilt the inventory part on that feed and retired the old one.</p>
+
+    <h3>How it works</h3>
+    <ol>
+      <li><strong>Stock status from days of cover.</strong> Stock on hand divided by daily use. Under 7 days is critical, under 30 is low. Negative stock is not treated as zero: it is a recording problem and gets its own flag.</li>
+      <li><strong>Demand that reflects what actually happened.</strong> Daily use is filled with zeros on days nothing was used, but days when the whole feed went quiet count as missing, not as zero use. The smoothing window grows with the item's history, from 7 to 30 days. Each item is classed by how regular its demand is: steady, erratic, occasional or occasional and bulky, because these need different buffers. A rising or falling trend of more than 15% nudges the plan up or down, and nothing is forecast on fewer than 14 days of history.</li>
+      <li><strong>Lead times measured from real deliveries.</strong> For each item, the clock starts on the day stock fell to a low point and stops at the next actual delivery. Waits outside 1 to 180 days are dropped. An item needs three observed waits to use its own figure; otherwise it borrows the hospital's median, and with no history at all it uses a 14-day default. The source is labelled on every item, so a buyer can see which numbers are measured and which are borrowed.</li>
+    </ol>
+    <figure>
+      <div class="viz" data-viz="leadtime"></div>
+      <figcaption>Illustrative waits from low stock to delivery. The long tail is items left at zero for months, which is a reordering delay rather than a slow supplier. Each item's lead time is capped at twice the hospital median so that tail cannot inflate every buffer.</figcaption>
+    </figure>
+    <ol start="4">
+      <li><strong>Safety stock and reorder point.</strong> The buffer combines how much daily use varies with how much the lead time varies, at a service level the buyer picks (90%, 95% or 99%). The suggested order brings stock up to the lead time plus 30 days of cover, is valued at real purchase cost, and is flagged when the item will run out before any delivery could arrive.</li>
+      <li><strong>Seasonal disease peaks.</strong> A public disease calendar raises the plan for medicines used against malaria, diarrhoeal, respiratory and skin conditions in their peak months; malaria medicines get a 1.45 times uplift, for example. That calendar is blended with the hospital's own month-by-month pattern, and the weight on local history rises from 20% with one year of data to 75% with four or more.</li>
+    </ol>
+    <figure>
+      <div class="viz" data-viz="seasonal"></div>
+      <figcaption>Illustrative pattern for an antimalarial. Move the slider to see the plan shift from the textbook calendar towards what this hospital actually sees as history builds up.</figcaption>
+    </figure>
+    <ol start="6">
+      <li><strong>Move before you buy.</strong> Before anything goes on the order list, the engine looks for the same product sitting idle in another store. A store at risk can receive up to 30 days of cover from a store holding more than 90 days or showing no recent use. The giving store always keeps 60 days of its own use. Spare stock is handed out once, largest need first, and stores that do not record their usage, such as a laboratory, never give stock away, because their balance cannot be trusted.</li>
+    </ol>
+    <figure>
+      <div class="viz" data-viz="transfer"></div>
+      <figcaption>Illustrative stores and quantities run through the same rule. The third product shows the case where the only surplus sits in a store that records no usage, so the item goes on the order list instead.</figcaption>
+    </figure>
+    <ol start="7">
+      <li><strong>Idle and excess stock with a next step attached.</strong> Stock is idle after 90 days with nothing used or sent out, and slow after 30. Transfers out count as movement, so a distribution store does not look idle. Each idle line gets one action, in this order: transfer it to a store that uses it; review it for return or write-off if it has not moved in 180 days; stop reordering it after 90 days; otherwise reduce the next order. Value that a transfer can release is capped at what the receiving store would use in six months. Items still in use but holding more than 180 days of cover are reported as excess, and equipment is listed separately from medicines.</li>
+    </ol>
+    <figure>
+      <div class="viz" data-viz="idle"></div>
+      <figcaption>Illustrative stock lines. Change the idle threshold to see value move between slow, idle and each action.</figcaption>
+    </figure>
+    <ol start="8">
+      <li><strong>Service measures a pharmacist recognises.</strong> Fill rate is prescriptions dispensed divided by prescriptions dispensed or turned away, with cancelled ones excluded. Availability is the share of days an item in use was actually in stock. An ongoing stock-out counts only if it has demand and did not start with a system adjustment, and the dashboard shows how each stock-out ended: a delivery or a transfer in.</li>
+      <li><strong>Losses counted fairly.</strong> Shrinkage compares a physical count with the system figure from before any same-day correction, so the correction does not hide the gap.</li>
+      <li><strong>AI kept on a short lead.</strong> The daily briefing is written by a language model that may only use the facts the rules computed, with a plain rule-based summary as fallback. An "Ask the data" box turns a question into one read-only query, checked word by word against an allow-list of seven reporting views before it runs. The query is shown to the user, and no patient columns are reachable.</li>
+    </ol>
+
+    <h2>What the team sees</h2>
+    <p>The inventory part has seven views: a daily briefing, an order workbench, a stock-out watch, demand insights, dead and excess stock, inventory control, and the question box. The briefing leads with nine kinds of insight, each computed by a stated rule and each with a plain sentence explaining why it fired. Examples: high-priority items at risk, new stock-outs, demand spikes on thin stock, a seasonal peak ahead, value that could move between stores, and items with no recorded cost, whose value is therefore a minimum.</p>
+    <div class="numbers">
+      <div><b>7</b><span>views, from daily briefing to plain-English questions</span></div>
+      <div><b>9</b><span>kinds of insight, each with its reason in plain words</span></div>
+      <div><b>4</b><span>possible sources for a lead time, labelled on every item</span></div>
+    </div>
+    <p class="note">The hospital's revenue, stock values and volumes are confidential, so this page shows the rules and illustrative data rather than results.</p>
+
+    <h2>Trade-offs and what I would do next</h2>
+    <ul>
+      <li><strong>Capping lead times protects buffers but can hide a supplier that really has slowed down.</strong> The cap is shown on the item as "measured, capped" so a buyer can check.</li>
+      <li><strong>Seasonal medicines are found by matching words in product names.</strong> A product named in an unusual way misses its season. A proper product master, like the one in <a href="product-master.html">the four-hospital project</a>, would fix that.</li>
+      <li><strong>Stock with no recorded cost is valued at zero</strong>, so totals are a floor. The dashboard says so next to each figure rather than guessing a price.</li>
+      <li><strong>The in-progress rule can delay bad news by a few weeks</strong> in a month that really is collapsing. The month is still on the chart with its actual figure, so finance can see it.</li>
+      <li><strong>Next:</strong> score the forecast against actual use every month and report the error per demand type, so the buffer settings can be tuned from evidence rather than defaults.</li>
+    </ul>
+
+    <details class="logic"><summary>Inspect sanitized logic: reorder point and order quantity</summary>
+<pre><code>def replenishment(items, z, cover_days=30):
+    base = items["smoothed_daily"].fillna(items["avg_daily_90d"]).fillna(0)
+    trend = items["trend"].map({"UP": 1.10, "DOWN": 0.95}).fillna(1.0)
+    d = base * trend * items["seasonal_multiplier"].fillna(1.0)   # planning demand
+    sd = items["std_daily_90d"].fillna(0)
+    lt, slt = items["lead_time_days"], items["lead_time_std"]
+
+    safety = z * np.sqrt(lt * sd**2 + d**2 * slt**2)
+    reorder_point = d * lt + safety
+    available = items["qty_on_hand"].clip(lower=0)
+    order_up_to = d * (lt + cover_days) + safety
+    qty = np.ceil((order_up_to - available).clip(lower=0)).where(d &gt; 0, 0)
+
+    return items.assign(planning_demand=d, safety_stock=safety, reorder_point=reorder_point,
+                        suggested_qty=qty, order_value=qty * items["unit_cost"],
+                        runs_out_before_delivery=(available / d &lt; lt) &amp; (d &gt; 0))</code></pre>
+    </details>
+  </article>
+  <nav class="pager" aria-label="More case studies"><a class="next" href="internal-reporting.html"><span>Next</span>Company goals and an auditable patient count</a></nav>
+</main>
+
+<div id="tip" class="tip" role="status" hidden></div>
+
+<footer class="site-footer">
+  <div class="container">
+    <p><strong>A note on anonymisation.</strong> Most of this work was built for organisations under confidentiality, and its code is private. Organisation names, schemas, endpoints and business figures are removed, and code excerpts are rewritten with identifiers replaced. Charts marked illustrative run synthetic data through the same rules as the real system; every other number comes from the code, its committed output or its own documentation.</p>
+    <p>Samuel Seka · <a href="mailto:samuelseka27@gmail.com">samuelseka27@gmail.com</a> · <a href="https://github.com/Pcode27">github.com/Pcode27</a></p>
+  </div>
+</footer>
+</body>
+</html>
