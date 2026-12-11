@@ -158,7 +158,7 @@ def shell(p: dict, prev: dict | None, nxt: dict | None, body: str) -> str:
 
 <nav class="topbar" aria-label="Site">
   <div class="container topbar-in">
-    <a class="wordmark" href="../" aria-label="Samuel Seka, home">SS.</a>
+    <a class="wordmark" href="../" aria-label="Samuel Seka, home">SS<i>.</i></a>
     <div class="topnav"><a href="../#work">Work</a><a href="../#about">About</a><a href="https://github.com/Pcode27">GitHub</a><a href="https://www.linkedin.com/in/samuel-seka-4129091a1/">LinkedIn</a><a href="mailto:samuelseka27@gmail.com">Contact</a></div>
   </div>
 </nav>
