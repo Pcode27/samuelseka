@@ -11,27 +11,45 @@
 </head>
 <body>
 
-<header class="hero">
-  <div class="container">
-    <p class="eyebrow">Data and AI engineering</p>
-    <h1>Samuel Seka</h1>
-    <div class="intro">
-      <img class="portrait" src="portrait.jpg" width="112" height="112" alt="Portrait of Samuel Seka">
+<nav class="topbar" aria-label="Site">
+  <div class="container topbar-in">
+    <a class="wordmark" href="index.html">Samuel Seka</a>
+    <div class="topnav"><a href="#work">Work</a><a href="#about">About</a><a href="https://github.com/Pcode27">GitHub</a><a href="mailto:samuelseka27@gmail.com">Contact</a></div>
+  </div>
+</nav>
+
+<header class="hero" id="about">
+  <div class="container hero-grid">
+    <div class="hero-text">
+      <p class="eyebrow">Business intelligence · Analytics · Applied AI</p>
+      <h1>Samuel Seka</h1>
+      <p class="lead">I'm a data and AI professional interested in how better information leads to better decisions.</p>
       <div class="bio">
-        <p>I'm a data and AI professional interested in how better information leads to better decisions.</p>
         <p>My work spans business intelligence, analytics and applied AI, with experience across healthcare, retail, public finance and digital health. I work with messy, fragmented data and build systems that make it more reliable, useful and actionable.</p>
         <p>I'm particularly interested in the space between data engineering, analytical thinking and practical AI: not just what technology can do, but whether it solves a real problem and whether its outputs can be trusted.</p>
       </div>
+      <div class="links">
+        <a class="link-btn primary" href="#work">View selected work</a>
+        <a class="link-btn" href="mailto:samuelseka27@gmail.com">Email me</a>
+        <a class="link-btn" href="https://github.com/Pcode27">GitHub</a>
+      </div>
     </div>
-    <nav class="links" aria-label="Contact">
-      <a class="link-btn" href="https://github.com/Pcode27">GitHub</a>
-      <a class="link-btn" href="mailto:samuelseka27@gmail.com">Email</a>
-    </nav>
-    <p class="intro-note">Each project below has its own page: the context, the problem, how it works, what it achieved and what I would change.</p>
+    <figure class="hero-portrait">
+      <img src="portrait.jpg" width="800" height="1000" alt="Samuel Seka">
+    </figure>
   </div>
 </header>
 
+<section class="practice" aria-label="Practice">
+  <div class="container practice-grid">
+    <div><h2>What I build</h2><p>Dashboards and decision tools, data pipelines and reconciliations, and AI features with guardrails around them.</p></div>
+    <div><h2>Where</h2><p>Hospital groups, pharmacy and retail chains, a national tax administration and a mental-health platform.</p></div>
+    <div><h2>How I work</h2><p>Every headline number has a written rule behind it, every claim traces to its source, and models suggest while code decides.</p></div>
+  </div>
+</section>
+
 <main class="container" id="main">
+  <div class="work-head" id="work"><h2>Selected work</h2><p>Each project has its own page: the context, the problem, how it works, what it achieved and what I would change. Client names and figures are withheld; the engineering is not.</p></div>
 <!-- cards:start -->
   <h2 class="section-title">Featured: most recent work</h2>
     <a class="card featured" href="work/hospital-intelligence.html" data-project="hospital-intelligence">

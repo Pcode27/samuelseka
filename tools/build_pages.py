@@ -156,6 +156,13 @@ def shell(p: dict, prev: dict | None, nxt: dict | None, body: str) -> str:
 </head>
 <body class="case-page">
 
+<nav class="topbar" aria-label="Site">
+  <div class="container topbar-in">
+    <a class="wordmark" href="../index.html">Samuel Seka</a>
+    <div class="topnav"><a href="../index.html#work">Work</a><a href="../index.html#about">About</a><a href="https://github.com/Pcode27">GitHub</a><a href="mailto:samuelseka27@gmail.com">Contact</a></div>
+  </div>
+</nav>
+
 <header class="page-head">
   <div class="container">
     <a class="back" href="../index.html">All work</a>
