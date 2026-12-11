@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -156,27 +158,120 @@ class LiveSiteTests(unittest.TestCase):
     def test_private_dir_is_gitignored(self):
         self.assertIn("private/", (ROOT / ".gitignore").read_text(encoding="utf-8"))
 
-    def test_every_private_case_is_labelled_and_unlinked(self):
+    def test_private_cases_never_link_to_repos(self):
         html = (ROOT / "index.html").read_text(encoding="utf-8")
-        cases = re.findall(r'<article class="case">(.*?)</article>', html, re.S)
-        self.assertGreater(len(cases), 5)
-        for body in cases:
-            if "badge private" in body:
-                self.assertIn("[Private / Proprietary Codebase]", body)
-                self.assertNotIn("github.com/", body)
+        dialogs = dict(re.findall(r'<dialog id="d-([a-z]+)"(.*?)</dialog>', html, re.S))
+        self.assertEqual(len(dialogs), 10)
+        public = {"ukweli", "eo"}
+        for name, body in dialogs.items():
+            if name not in public:
+                self.assertNotIn("github.com/", body, name)
+
+    def test_anonymisation_note_in_footer_not_on_cards(self):
+        html = (ROOT / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("[Private / Proprietary Codebase]", html)
+        footer = html[html.index('<footer'):]
+        self.assertIn("anonymisation", footer)
+
+    def test_case_studies_stay_under_250_words(self):
+        html = (ROOT / "index.html").read_text(encoding="utf-8")
+        for name, body in re.findall(r'<dialog id="d-([a-z]+)"(.*?)</dialog>', html, re.S):
+            body = re.sub(r"<details.*?</details>", " ", body, flags=re.S)
+            body = re.sub(r"<figure.*?</figure>", " ", body, flags=re.S)
+            words = re.sub(r"<[^>]+>", " ", body).split()
+            self.assertLessEqual(len(words), 250, f"{name}: {len(words)} words")
+
+    def test_every_card_has_preview_dialog_and_known_chart(self):
+        html = (ROOT / "index.html").read_text(encoding="utf-8")
+        js = (ROOT / "app.js").read_text(encoding="utf-8")
+        known = set(re.findall(r"(\w+): viz\w+", js[js.index("var VIZ = {"):]))
+        cards = re.findall(r'<article class="card" data-project="([a-z]+)">', html)
+        self.assertEqual(len(cards), 10)
+        for c in cards:
+            self.assertIn(f'data-viz="{c}" data-mini', html, c)
+            self.assertIn(f'<dialog id="d-{c}"', html, c)
+            self.assertIn(c, known, c)
+            self.assertEqual(html.count(f'data-viz="{c}"'), 2, c)
+
+    def test_code_only_inside_collapsed_details(self):
+        html = (ROOT / "index.html").read_text(encoding="utf-8")
+        stripped = re.sub(r'<details class="logic">.*?</details>', "", html, flags=re.S)
+        self.assertNotIn("<pre", stripped)
+        self.assertNotIn("<details open", html)
 
     def test_no_em_dashes_or_template_vocabulary(self):
-        text = (ROOT / "index.html").read_text(encoding="utf-8")
-        self.assertNotIn("—", text)
-        banned = ["delve", "robust", "comprehensive", "seamless", "cutting-edge", "leverage",
-                  "game-changer", "unlock", "empower", "synergy", "tapestry", "landscape"]
-        for word in banned:
-            self.assertNotRegex(text.lower(), rf"\b{re.escape(word)}\b", word)
+        for f in ("index.html", "app.js"):
+            text = (ROOT / f).read_text(encoding="utf-8")
+            self.assertNotIn("\u2014", text, f)
+            banned = ["delve", "robust", "comprehensive", "seamless", "cutting-edge", "leverage",
+                      "game-changer", "unlock", "empower", "synergy", "tapestry", "landscape"]
+            for word in banned:
+                self.assertNotRegex(text.lower(), rf"\b{re.escape(word)}\b", f"{f}: {word}")
 
-    def test_no_filter_tabs_or_scripts(self):
+    def test_no_tabs_and_no_third_party_scripts(self):
         text = (ROOT / "index.html").read_text(encoding="utf-8")
-        self.assertNotIn("<script", text)
         self.assertNotIn('role="tablist"', text)
+        for src in re.findall(r'<script[^>]*src="([^"]+)"', text):
+            self.assertFalse(src.startswith(("http", "//")), src)
+        self.assertNotRegex((ROOT / "styles.css").read_text(encoding="utf-8"), r"@import|url\(http")
+
+
+@unittest.skipUnless(shutil.which("node"), "node not installed")
+class ChartLogicTests(unittest.TestCase):
+    """The illustrative charts run ported project logic; check it behaves like the original."""
+
+    @classmethod
+    def setUpClass(cls):
+        script = r"""
+const m = require(process.argv[1]);
+const t = m.reorderSim('transient'), s = m.reorderSim('sustained');
+const rv = m.revenueData();
+console.log(JSON.stringify({
+  t: {label: t.label, z: t.z, ropBase: t.ropBase, ropNew: t.ropNew, minStock: Math.min(...t.stock)},
+  s: {label: s.label, z: s.z, ropBase: s.ropBase, ropNew: s.ropNew, minStock: Math.min(...s.stock)},
+  complete: rv.map(r => r.complete),
+  fees: [10, 50, 51, 200, 500, 1000, 5000].map(m.fee),
+  cls: [m.classifySpike([20,20,20,20,20,20,20,150,20,20,20,20,20,20], 20),
+        m.classifySpike([40,40,40,40,40,40,40,40,40,40,40,40,40,40], 20),
+        m.classifySpike([60,60,60,60,60,60,60,20,20,20,20,20,20,20], 20),
+        m.classifySpike([20,20], 20)],
+  ss: [m.safetyStock(4, 14, 0, 20), m.safetyStock(4, 14, 3, 20)],
+  viz: m.VIZ
+}));
+"""
+        out = subprocess.run(["node", "-e", script, str(ROOT / "app.js")], capture_output=True, text=True, check=True).stdout
+        cls.r = json.loads(out)
+
+    def test_transient_spike_does_not_move_reorder_point(self):
+        self.assertEqual(self.r["t"]["label"], "TRANSIENT")
+        self.assertGreaterEqual(self.r["t"]["z"], 2.0)
+        self.assertAlmostEqual(self.r["t"]["ropBase"], self.r["t"]["ropNew"])
+
+    def test_sustained_shift_raises_reorder_point(self):
+        self.assertEqual(self.r["s"]["label"], "SUSTAINED")
+        self.assertGreaterEqual(self.r["s"]["z"], 2.0)
+        self.assertGreater(self.r["s"]["ropNew"], self.r["s"]["ropBase"] * 1.3)
+
+    def test_simulated_stock_never_negative(self):
+        self.assertGreaterEqual(self.r["t"]["minStock"], 0)
+        self.assertGreaterEqual(self.r["s"]["minStock"], 0)
+
+    def test_only_last_month_flagged_partial(self):
+        self.assertEqual(self.r["complete"], [True] * 13 + [False])
+
+    def test_fee_tiers_match_code(self):
+        self.assertEqual([round(f * 350) for f in self.r["fees"]], [350, 350, 800, 800, 1800, 3200, 5500])
+
+    def test_classifier_port_matches_python_rules(self):
+        self.assertEqual(self.r["cls"], ["TRANSIENT", "SUSTAINED", "DECLINING", "SUSTAINED"])
+
+    def test_safety_stock_formula(self):
+        import math
+        self.assertAlmostEqual(self.r["ss"][0], 1.645 * 4 * math.sqrt(14), places=6)
+        self.assertAlmostEqual(self.r["ss"][1], 1.645 * math.sqrt(14 * 16 + 400 * 9), places=6)
+
+    def test_all_ten_charts_registered(self):
+        self.assertEqual(len(self.r["viz"]), 10)
 
 
 if __name__ == "__main__":

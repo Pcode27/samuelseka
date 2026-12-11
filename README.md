@@ -1,18 +1,19 @@
 # Portfolio
 
-Static portfolio site for GitHub Pages: plain HTML and CSS, no build step, no scripts, no trackers.
+Static portfolio site for GitHub Pages: plain HTML, CSS and JavaScript. No build step, no dependencies, no third-party scripts, no trackers.
 
 ## Layout
 
 | Path | Purpose |
 |---|---|
-| `index.html`, `styles.css` | The site |
+| `index.html`, `styles.css` | The site: hero, card grid, case-study dialogs |
+| `app.js` | Plain-JS SVG charts and dialog wiring; illustrative charts run ported project logic on seeded synthetic data |
 | `tools/check_site.py` | Public-safety gate: redaction, secrets, repo links, local links |
 | `tools/denylist.sha256` | Salted hashes of terms that must never appear (the plain list is private) |
 | `tools/build_denylist.py` | Rebuilds the hash file from `private/denylist.txt` |
 | `tools/public_repos.json` | Repos the site may link to; refresh with `tools/refresh_public_repos.py` |
 | `tools/verify_claims.py` | Grounding check: each claim on the page traces to text in a source file |
-| `tests/` | Gate tests (`python -m unittest discover -s tests`, stdlib only) |
+| `tests/` | Gate tests (`python -m unittest discover -s tests`; stdlib only, chart-logic tests need Node) |
 | `private/` | Gitignored: plain-text denylist and claims ledger |
 
 ## Before every publish
