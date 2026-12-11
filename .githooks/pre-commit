@@ -1,0 +1,4 @@
+#!/bin/sh
+# Gate: block the commit if the public-safety checks or tests fail.
+python tools/check_site.py || exit 1
+python -m unittest discover -s tests -q || exit 1

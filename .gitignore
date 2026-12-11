@@ -1,0 +1,4 @@
+# Holds the plain-text redaction list and the grounding ledger. Never commit.
+private/
+__pycache__/
+*.pyc

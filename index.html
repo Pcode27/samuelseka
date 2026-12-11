@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pcode27 · Data and AI engineering</title>
+<meta name="description" content="Case studies in healthcare inventory analytics, revenue reconciliation, tax compliance queries and guarded language-model systems. Written around the data problems, not the tools.">
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="masthead">
+  <div class="wrap">
+    <p class="kicker">Pcode27 · Data and AI engineering</p>
+    <h1>Making decisions from data that was never built to answer the question.</h1>
+    <p class="lede">I build analytics and AI systems for hospital groups, pharmacy and retail chains, a tax administration and a mental-health platform. Most of the time the hard part is not the model. It is the drug that has four names, the month that only looks like a collapse because the extract stopped early, or the classifier that might be offline at the moment someone types something alarming.</p>
+    <p class="note">Most of this work sits in private codebases owned by the organisations it was built for. Those projects are described by problem, method and trade-off, with organisation names, schemas, endpoints and figures removed. Code excerpts are rewritten from the originals with identifiers replaced. Where a number appears, it comes from the code, its committed output or its own documentation.</p>
+  </div>
+</header>
+
+<nav class="toc" aria-label="Contents">
+  <div class="wrap">
+    <ol>
+      <li><a href="#names">One thing, many names</a></li>
+      <li><a href="#thin">Ordering when the history is thin</a></li>
+      <li><a href="#addup">Numbers that have to add up</a></li>
+      <li><a href="#guarded">Language models on a short leash</a></li>
+      <li><a href="#public">Public notebooks and side projects</a></li>
+      <li><a href="#habits">Habits that show up in the code</a></li>
+    </ol>
+  </div>
+</nav>
+
+<main id="main" class="wrap">
+
+<!-- ================================================================ 1 -->
+<section class="part" id="names">
+  <p class="part-num">Part one</p>
+  <h2>One thing, many names</h2>
+  <p class="part-intro">Before any analysis can be trusted across sites, the sites have to agree on what a product is. They usually don't.</p>
+
+  <article class="case">
+    <div class="meta"><span class="badge private">[Private / Proprietary Codebase]</span><span>Python · SQL · cloud data warehouse</span></div>
+    <h3>A shared product master for a multi-facility hospital group</h3>
+
+    <h4>The friction</h4>
+    <p>Four hospital facilities each kept their own product catalogue in a shared warehouse. The same tablet appeared under a brand name in one site, a generic name in another, and a misspelling in a third. Any cross-facility report summed them as different products, or failed to join them at all.</p>
+
+    <h4>What I built</h4>
+    <ul>
+      <li><strong>Extraction from raw events.</strong> Product records arrived as JSON payloads in an append-only event table per facility. Each extract flattens the payload and keeps only the latest version of each product with <code>QUALIFY ROW_NUMBER() OVER (PARTITION BY product ORDER BY ingested_at DESC) = 1</code>, dropping soft-deleted rows, including ones where the deletion marker was the string <code>'null'</code> rather than a real null.</li>
+      <li><strong>Normalisation.</strong> Upper-casing, whitespace collapse, hyphen and slash folding, and removal of short parenthetical notes, then de-duplication within each facility.</li>
+      <li><strong>Ranked matching to a generic name (INN).</strong> Three strategies, each returning a confidence: a brand-to-generic dictionary of roughly 600 entries that includes common misspellings, the generic name at the start of the product name, then the generic name anywhere. The generic list is sorted longest first so a short name cannot swallow a longer one that contains it.</li>
+      <li><strong>Canonical identity.</strong> One canonical ID per distinct (generic name, strength, dosage form), with strength and form parsed by regular expressions.</li>
+      <li><strong>A validation report that runs every time</strong>: category mix, match-type mix, unspecified strength or form, combination-drug candidates, and a check that non-combination canonical duplicates come out at exactly zero.</li>
+    </ul>
+
+    <h4>What the committed output shows</h4>
+    <table class="figs">
+      <tr><th>Measure</th><th>Value</th></tr>
+      <tr><td>Facility product rows processed</td><td class="n">17,086</td></tr>
+      <tr><td>Rows mapped to a generic name</td><td class="n">2,919</td></tr>
+      <tr><td>Rows left unmapped</td><td class="n">14,167</td></tr>
+      <tr><td>Canonical products created</td><td class="n">1,680</td></tr>
+      <tr><td>Canonical products present in all four facilities</td><td class="n">28</td></tr>
+    </table>
+    <p>The unmapped share is large on purpose. The catalogues carry lab supplies, equipment and general stores next to medicines, and the matcher only assigns a generic name when one of its rules actually fires. A wrong merge is worse than an honest gap.</p>
+
+    <div class="breaks">
+      <h4>Where it breaks</h4>
+      <ul>
+        <li>Combination products collapse to their first active ingredient. The validation report flags them rather than resolving them.</li>
+        <li>When strength or form cannot be parsed, it becomes "unspecified", which can merge two genuinely different products.</li>
+        <li>The brand dictionary is checked before the higher-confidence "generic name first" rule, so rule order, not confidence, decides ties.</li>
+      </ul>
+    </div>
+
+    <details class="snippet">
+      <summary>Sanitized excerpt: ranked matching with confidence</summary>
+      <p class="cap">Rewritten from the original; dictionary names changed, logic unchanged.</p>
+<pre><code>def match_generic(name_norm):
+    """Return (generic_name, match_type, confidence)."""
+    upper = name_norm.upper()
+
+    # 1. Brand dictionary: whole-word match on the normalised name
+    for brand, generic in BRAND_TO_GENERIC.items():
+        if re.search(r'(^|\s)' + re.escape(brand.upper()) + r'(\s|$)', upper):
+            return generic, 'brand_lookup', 85
+
+    # 2. Generic name leads the product name
+    for generic in GENERIC_NAMES:            # sorted longest first
+        if re.search(r'^' + re.escape(generic.upper()) + r'(\s|$|[0-9])', upper):
+            return generic, 'generic_first', 95
+
+    # 3. Generic name appears anywhere
+    for generic in GENERIC_NAMES:
+        if re.search(r'\b' + re.escape(generic.upper()) + r'\b', upper):
+            return generic, 'generic_contains', 80
+
+    return None, 'unmapped', 0</code></pre>
+    </details>
+  </article>
+</section>
+
+<!-- ================================================================ 2 -->
+<section class="part" id="thin">
+  <p class="part-num">Part two</p>
+  <h2>Ordering when the history is thin</h2>
+  <p class="part-intro">Inventory decisions need demand, lead time and cost. In practice at least one of the three is missing, and the system has to say so instead of pretending.</p>
+
+  <article class="case">
+    <div class="meta"><span class="badge private">[Private / Proprietary Codebase]</span><span>Python · Streamlit · SQL window functions · LLM with rule-based fallback</span></div>
+    <h3>Stockout and reorder decision support for a hospital pharmacy</h3>
+
+    <h4>The friction</h4>
+    <ul>
+      <li><strong>No receipts table.</strong> There was no record of when stock arrived, so supplier lead time could not be measured directly.</li>
+      <li><strong>No unit cost in the pipeline.</strong> Dispensing value had to stand in as a value proxy.</li>
+      <li><strong>Several product IDs per drug.</strong> One canonical drug could map to more than one local ID with different stock positions.</li>
+      <li><strong>Drugs already at zero.</strong> A short demand window gives a stocked-out drug a demand of zero, which is exactly backwards.</li>
+    </ul>
+
+    <h4>How the logic handles it</h4>
+    <ul>
+      <li><strong>Lead time inferred from the stock curve.</strong> A delivery shows up as an upward jump in stock on hand. The engine finds low points and the next jump (thresholds scale with the item's median stock), keeps gaps between 1 and 180 days, and falls back to the facility average, then a default, when an item has fewer than three observations.</li>
+      <li><strong>Demand with an adaptive smoother.</strong> Missing days are filled with zero before an exponentially weighted mean whose span adapts to history length (7 to 30). A two-year window keeps a demand rate for drugs that are currently out. A trend multiplier applies when the last 30 days differ from the prior 30 by more than 15%.</li>
+      <li><strong>Safety stock that accounts for both uncertainties.</strong> Demand variability and lead-time variability are combined when both are known, with a simpler fallback when lead-time spread is not.</li>
+      <li><strong>Spikes are classified before they change an order.</strong> A z-score on a 14-day window against a 90-day baseline finds anomalies. Each one is then labelled transient, declining or sustained, and only a sustained spike moves the demand rate used for ordering. A one-day bulk dispense should not double next month's order.</li>
+      <li><strong>Clinical priority on top of arithmetic.</strong> A 0 to 100 score combines stock position with a clinical tier taken from therapeutic class, and critical medicines are escalated from "order this week" to "order now".</li>
+      <li><strong>Duplicates resolved toward caution.</strong> When several IDs map to one drug, the view keeps the worst stock position.</li>
+      <li><strong>Patients counted once.</strong> Exposure to at-risk drugs uses distinct counts, so a patient on three short drugs is one patient, not three.</li>
+      <li><strong>A compliance view</strong> lists dispenses recorded against negative stock, which usually points at a receiving step that never got entered.</li>
+    </ul>
+
+    <h4>Where the language model sits</h4>
+    <p>The daily briefing and the per-drug order notes are written by an LLM, but the prompt only contains numbers the engine already computed, and says to use only those numbers. Every call has a deterministic text fallback, the client tries three providers in turn and never raises, AI order notes are capped at five calls per cache cycle, and anomaly explanations only run when someone clicks for them.</p>
+
+    <div class="breaks">
+      <h4>Where it breaks</h4>
+      <ul>
+        <li>The SQL watchlist computes demand over active dispensing days, while the order workbench uses the smoothed daily series. The two can disagree for intermittent items.</li>
+        <li>Lead-time inference assumes restocks are visible jumps. A delivery that lands while the item is dispensing heavily can hide inside the curve.</li>
+        <li>Value figures use dispensing value, not purchase cost.</li>
+      </ul>
+    </div>
+
+    <details class="snippet">
+      <summary>Sanitized excerpt: safety stock and reorder point</summary>
+      <p class="cap">Taken from the original module, comments condensed. No business logic removed because none of it is organisation-specific.</p>
+<pre><code>SERVICE_LEVEL_Z = {0.90: 1.282, 0.95: 1.645, 0.99: 2.326}
+
+def safety_stock(demand_std, lead_time_mean, lead_time_std=0.0,
+                 avg_daily_demand=0.0, service_level=0.95):
+    """SS = Z * sqrt(LT * sd_demand^2 + avg_demand^2 * sd_LT^2).
+    Falls back to Z * sd_demand * sqrt(LT) when lead-time spread is unknown."""
+    z = SERVICE_LEVEL_Z.get(service_level, 1.645)
+    lt = max(1.0, lead_time_mean)
+    if lead_time_std &gt; 0 and avg_daily_demand &gt; 0:
+        var = lt * demand_std**2 + avg_daily_demand**2 * lead_time_std**2
+        return max(0.0, z * math.sqrt(var))
+    return max(0.0, z * demand_std * math.sqrt(lt))
+
+def reorder_point(avg_daily_demand, lead_time_mean, demand_std,
+                  lead_time_std=0.0, service_level=0.95):
+    ss = safety_stock(demand_std, lead_time_mean, lead_time_std,
+                      avg_daily_demand, service_level)
+    return max(0.0, avg_daily_demand * max(1.0, lead_time_mean) + ss)</code></pre>
+    </details>
+
+    <details class="snippet">
+      <summary>Sanitized excerpt: is this spike real?</summary>
+      <p class="cap">The classifier that decides whether an anomaly is allowed to change an order.</p>
+<pre><code>def classify_spike(recent, baseline_avg, direction):
+    """TRANSIENT: one or two blow-out days, tail back near baseline -&gt; don't adjust.
+       DECLINING: second half of the window well below the first  -&gt; hold, monitor.
+       SUSTAINED: elevated across the window                        -&gt; adjust demand."""
+    if len(recent) &lt; 3 or baseline_avg &lt;= 0:
+        return "SUSTAINED"
+    n = len(recent)
+    mean_qty = float(np.mean(recent)) or 1.0
+    peak = float(np.max(recent))
+    tail = float(np.mean(recent[-4:])) if n &gt;= 4 else mean_qty
+    first, second = float(np.mean(recent[: n // 2])), float(np.mean(recent[n // 2 :]))
+
+    if direction == "DOWN":
+        return "DECLINING" if first &gt; 0 and second &gt; first * 1.2 else "SUSTAINED"
+    if peak / mean_qty &gt;= 3.0 and tail &lt;= baseline_avg * 1.5:
+        return "TRANSIENT"
+    if first &gt; 0 and second &lt; first * 0.70:
+        return "DECLINING"
+    return "SUSTAINED"</code></pre>
+    </details>
+  </article>
+
+  <article class="case">
+    <div class="meta"><span class="badge private">[Private / Proprietary Codebase]</span><span>Python · Streamlit · rapidfuzz · simulation</span></div>
+    <h3>Dead stock recovery and inter-branch rebalancing for a retail pharmacy chain</h3>
+
+    <h4>The friction</h4>
+    <p>Stock that stops moving in one branch is often selling in another, but moving it costs money and some of it will expire on the way. A discount is the other option, and it only makes sense if the item is overpriced against the market. There was no point-of-sale history to work from, so this is a decision engine built and exercised on simulated sales over the chain's real public product catalogue. The simulation is seeded and documented in the code; no business result is claimed.</p>
+
+    <h4>The decision rules</h4>
+    <ul>
+      <li><strong>Category-aware staleness.</strong> Watch, alert and dead thresholds differ by category: medicines go dead at 90 days without a sale, cosmetics at 60, general merchandise at 45.</li>
+      <li><strong>Velocity and trend per branch.</strong> A 0 to 100 velocity score is min-max scaled within each product across branches, and the trend compares the last 14 days to the prior 14 with a ±20% band for accelerating or decelerating.</li>
+      <li><strong>Transfer only when the destination can absorb it.</strong> A transfer needs a fast-moving destination that is not slowing down, enough shelf life left after transit, and a positive saving after a stepped logistics fee by distance. Low-return transfers are flagged instead of hidden.</li>
+      <li><strong>Markdown only against evidence.</strong> A markdown is proposed when the item is at least 15% above a direct competitor match, or 25% above a category benchmark, and it targets 5% under the market price. Benchmarks use non-promotional prices and upper percentiles so a competitor's loss-leader does not drag the price down. Categories where benchmarks are unreliable (fragrances, devices) are excluded.</li>
+      <li><strong>Split transfers</strong> when two destinations together can absorb what one cannot.</li>
+      <li><strong>Early warnings</strong> for items that are still selling but falling fast in one branch while accelerating in another, limited to the top 40% by value.</li>
+    </ul>
+
+    <h4>Matching to competitor prices</h4>
+    <p>Three layers: fuzzy name matching (<code>token_sort_ratio</code> ≥ 65) scoped to the same brand, then brand plus pack size, then a category benchmark that needs at least five prices. A note in the code records why an earlier attempt to match a hospital's internal product names against a retail catalogue was dropped: dosage text dilutes the brand and pack sizes hide inside the name, so fuzzy scores stop meaning anything.</p>
+
+    <div class="breaks">
+      <h4>Where it breaks</h4>
+      <ul>
+        <li>Every value figure comes from simulated demand. The rules are real; the outcomes are illustrative until a sales feed is connected.</li>
+        <li>The markdown export recomputes "current price" with a different formula from the pricing function. It needs one shared helper.</li>
+      </ul>
+    </div>
+  </article>
+
+  <article class="case">
+    <div class="meta"><span class="badge">Practice dataset</span><span>Python · PostgreSQL · Streamlit · Power BI</span></div>
+    <h3>Bed pressure and medicine runway for referral hospitals</h3>
+    <p>A dashboard over a practice dataset of hospital wards and pharmacy stock. Occupancy is smoothed over seven days and projected forward on its recent slope to estimate days until a ward crosses an 85% safety line. Medicine runway uses net stock drift over 30 days, because the dataset had stock snapshots but no dispensing records. That means restocks hide consumption, so burn rate gets a floor of 0.1 a day and a sentinel when the history is too short. The full clinical time-series table was too large to load, so a streaming script strips its block out of the database dump before restore.</p>
+    <p class="note">The repository is public but is not linked here while its sample data and configuration are cleaned up.</p>
+  </article>
+</section>
+
+<!-- ================================================================ 3 -->
+<section class="part" id="addup">
+  <p class="part-num">Part three</p>
+  <h2>Numbers that have to add up</h2>
+  <p class="part-intro">Finance and compliance work fails quietly: a balance counted twice, a month that looks like a collapse, a taxpayer flagged for something already paid.</p>
+
+  <article class="case">
+    <div class="meta"><span class="badge private">[Private / Proprietary Codebase]</span><span>Python · Streamlit · SQL · Plotly</span></div>
+    <h3>Revenue-cycle intelligence for a specialist hospital</h3>
+
+    <h4>The friction</h4>
+    <p>Finance leadership wanted to know where billed revenue was stuck: with insurers, in claims never dispatched, or leaking before it was billed. The data came from a nightly reporting layer with a lag, an incomplete payment feed, a few extreme outlier rows, and a last month that was always cut short by the extract.</p>
+
+    <h4>Decisions in the logic</h4>
+    <ul>
+      <li><strong>Partial-month detection.</strong> The last month is treated as in progress if its invoice count is under 75% of the trailing three-month median, or down more than 25% month on month. Headline KPIs anchor to the last complete month, so an extract cutoff never reads as a revenue collapse.</li>
+      <li><strong>Volume versus intensity.</strong> Each month's change is split into a volume effect (change in invoice count at the prior average value) and an intensity effect (change in average value at the prior count), in Python and again in SQL with <code>LAG</code>.</li>
+      <li><strong>Balances and flows kept apart.</strong> Receivables are a balance; leakage is a flow over a period. An earlier exposure figure had added an unknown-payer amount on top of receivables when it was already inside them. The exposure model now treats it as a subset, and the documentation records the correction.</li>
+      <li><strong>Ageing re-anchored to the data cutoff</strong> rather than today's date, with the reporting lag subtracted from "days outstanding".</li>
+      <li><strong>Rule-based signals</strong> (dispatch rate at zero, undispatched share above a threshold, revenue below 90% of its rolling average, payer concentration) feed a ranked action list with an owner per item.</li>
+      <li><strong>A data-quality register shown in the product.</strong> Excluded outliers, the dropped go-live ramp, the partial month and the missing collection-rate KPI (the payment feed had a known gap) are listed in a caveats panel instead of being buried in a notebook.</li>
+    </ul>
+    <p>SQL patterns used across the reporting queries: running Pareto shares with <code>SUM() OVER (ORDER BY … ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)</code>, top-N within groups by <code>ROW_NUMBER()</code>, rolling windows that exclude the current month for "versus trend" rules, and a signal table built as a <code>UNION ALL</code> of individual rule queries.</p>
+
+    <details class="snippet">
+      <summary>Sanitized excerpt: partial-month flag and change decomposition</summary>
+      <p class="cap">Column names generalised. Thresholds as in the original.</p>
+<pre><code>def enrich_monthly(d: pd.DataFrame) -&gt; pd.DataFrame:
+    # A terminal month far below its trailing norm, or falling sharply,
+    # is treated as an extract that stopped early, not a real decline.
+    d["is_complete"] = True
+    if len(d) &gt;= 4:
+        trailing_median = d["n_invoices"].shift(1).rolling(3).median()
+        last = d.index[-1]
+        ref = trailing_median.iloc[last]
+        mom = d["n_invoices"].pct_change().iloc[last]
+        if pd.notna(ref) and (d.loc[last, "n_invoices"] &lt; 0.75 * ref or mom &lt; -0.25):
+            d.loc[last, "is_complete"] = False
+
+    prev_n = d["n_invoices"].shift(1)
+    prev_avg = d["avg_invoice"].shift(1)
+    d["volume_effect"] = (d["n_invoices"] - prev_n) * prev_avg
+    d["intensity_effect"] = (d["avg_invoice"] - prev_avg) * prev_n
+    return d</code></pre>
+    </details>
+  </article>
+
+  <article class="case">
+    <div class="meta"><span class="badge private">[Private / Proprietary Codebase]</span><span>SQL (Trino dialect) · lakehouse</span></div>
+    <h3>Compliance reconciliation queries for a tax administration</h3>
+
+    <h4>The friction</h4>
+    <p>The same business activity is reported several times: as sales on one tax return, as turnover on another, as purchases on other taxpayers' returns, and as electronic invoices. When they disagree, someone may be under-declaring. But many apparent gaps are already settled by a payment, a voucher or an upheld objection, and flagging those wastes an officer's time and the taxpayer's goodwill.</p>
+
+    <h4>Query design</h4>
+    <ul>
+      <li><strong>Four independent sources per entity and period</strong>, each aggregated in its own CTE, then joined and compared. Later versions align every source to the entity's own accounting period with range joins rather than calendar years, and apply a materiality threshold to the variance.</li>
+      <li><strong>LEFT JOIN, deliberately.</strong> An early version inner-joined third-party declarations, which silently dropped every entity no one else had reported buying from. A filter was also moved from <code>WHERE</code> into the join's <code>ON</code> clause so it stopped turning the left join back into an inner one.</li>
+      <li><strong>Anti-joins for "already resolved".</strong> Assessments are excluded with <code>NOT EXISTS</code> when a reconciled payment, an overpayment adjustment, an active credit adjustment or an approved objection covers the same entity, obligation and exact period. The objection check walks a workflow history to its approval action.</li>
+      <li><strong>Segmentation</strong> by servicing office and registration age, so each list lands with the right team.</li>
+    </ul>
+
+    <details class="snippet">
+      <summary>Sanitized excerpt: exclude what is already settled</summary>
+      <p class="cap">All table and column names replaced. The pattern, not the schema.</p>
+<pre><code>SELECT a.*
+FROM assessments a
+WHERE a.status = 'APPROVED'
+  AND a.net_amount &gt;= :materiality
+  -- reconciled payment for the same entity, obligation and period
+  AND NOT EXISTS (
+        SELECT 1 FROM payments p
+        JOIN payment_lines pl ON pl.payment_id = p.payment_id
+        WHERE p.is_reconciled
+          AND p.entity_id      = a.entity_id
+          AND pl.obligation_id = a.obligation_id
+          AND pl.period_start  = a.period_start
+          AND pl.period_end    = a.period_end)
+  -- overpayment adjustment applied to that period
+  AND NOT EXISTS (
+        SELECT 1 FROM overpayment_adjustments o
+        WHERE o.is_active
+          AND o.entity_id     = a.entity_id
+          AND o.obligation_id = a.obligation_id
+          AND o.period_start  = a.period_start
+          AND o.period_end    = a.period_end)
+  -- objection upheld through the workflow
+  AND NOT EXISTS (
+        SELECT 1 FROM objections ob
+        JOIN workflow_steps ws ON ws.case_ref = ob.case_ref
+        WHERE ob.entity_id     = a.entity_id
+          AND ob.obligation_id = a.obligation_id
+          AND ob.period_start  = a.period_start
+          AND ob.period_end    = a.period_end
+          AND ws.action = 'OBJECTION_APPROVED');</code></pre>
+    </details>
+  </article>
+
+  <article class="case">
+    <div class="meta"><span class="badge private">[Private / Proprietary Codebase]</span><span>SQL · Python · Streamlit</span></div>
+    <h3>Basket analysis and stock risk for a multi-store retailer</h3>
+
+    <h4>The friction</h4>
+    <p>A cross-sell recommendation is useless if the second product is out of stock, and misleading if the pair only co-occurs because one item is in nearly every basket. Line items also repeated within a sale, and non-product lines (delivery, service charges, carrier bags) sat in the same table as products.</p>
+
+    <h4>Method</h4>
+    <ul>
+      <li><strong>Lift and uplift in SQL.</strong> A self-join on basket ID within each store counts co-occurrence, with <code>a.product &lt; b.product</code> so each pair is counted once. Each pair gets P(B|A), the uplift P(B|A) − P(B), and lift P(B|A) / P(B). Pairs need at least 5 shared baskets and lift above 1.2, and each product needs at least 10 baskets.</li>
+      <li><strong>A deliberate baseline choice.</strong> Product frequency is computed across all stores while co-occurrence is counted per store, and the code comments say so at both points.</li>
+      <li><strong>Joined to stock risk.</strong> The same app forecasts days of stock remaining from a 30-day demand rate (falling back to the lifetime average), and pairs whose second product is critical or out are hidden from the cross-sell list.</li>
+      <li><strong>Assumptions labelled as assumptions.</strong> The revenue opportunity per pair uses a fixed conversion assumption written into the code as a named constant, not presented as a measured rate.</li>
+    </ul>
+
+    <details class="snippet">
+      <summary>Sanitized excerpt: pair scoring</summary>
+      <p class="cap">Table and column names replaced; thresholds as in the original.</p>
+<pre><code>WITH cooccurrence AS (
+  SELECT a.product AS product_a, b.product AS product_b, a.segment,
+         COUNT(DISTINCT a.basket_id) AS both_n
+  FROM items a
+  JOIN items b
+    ON  a.basket_id = b.basket_id
+    AND a.segment   = b.segment
+    AND a.product   &lt; b.product              -- each unordered pair once
+  WHERE a.product IN (SELECT product FROM frequent)
+    AND b.product IN (SELECT product FROM frequent)
+  GROUP BY 1, 2, 3
+  HAVING COUNT(DISTINCT a.basket_id) &gt;= 5
+)
+SELECT c.segment, c.product_a, c.product_b, c.both_n,
+       c.both_n * 1.0 / fa.n                         AS p_b_given_a,
+       fb.p                                          AS p_b,
+       c.both_n * 1.0 / fa.n - fb.p                  AS uplift,
+       (c.both_n * 1.0 / fa.n) / NULLIF(fb.p, 0)     AS lift
+FROM cooccurrence c
+JOIN baseline fa ON fa.product = c.product_a
+JOIN baseline fb ON fb.product = c.product_b
+WHERE (c.both_n * 1.0 / fa.n) / NULLIF(fb.p, 0) &gt; 1.2;</code></pre>
+    </details>
+  </article>
+</section>
+
+<!-- ================================================================ 4 -->
+<section class="part" id="guarded">
+  <p class="part-num">Part four</p>
+  <h2>Language models on a short leash</h2>
+  <p class="part-intro">The pattern I keep using: the model reads, scores or writes; code decides. When the model is unavailable, the system picks the safer outcome, not the convenient one.</p>
+
+  <article class="case">
+    <div class="meta"><span class="badge private">[Private / Proprietary Codebase]</span><span>Node.js · Express · PostgreSQL · Redis/BullMQ · WebRTC · node:test</span></div>
+    <h3>Crisis-aware AI companion and peer routing for an anonymous mental-health platform</h3>
+
+    <h4>The friction</h4>
+    <p>Users write in English, Swahili, Sheng and mixtures of the three. Some messages describe risk in plain words, many describe it indirectly, and many alarming-sounding phrases are figures of speech. The AI companion has to respond helpfully, never miss a crisis, and keep working when an upstream model is slow, wrong, or retired.</p>
+
+    <h4>Architecture of a single message</h4>
+    <ul>
+      <li><strong>Three detectors in parallel:</strong> a keyword matcher, an LLM risk classifier over the last six turns (temperature 0, JSON output, validated against a schema, falling to a second model on invalid output), and an LLM conversational detector.</li>
+      <li><strong>A deterministic resolver.</strong> Severity is ordered ABSENT &lt; PRESENT &lt; ELEVATED &lt; CRITICAL. CRITICAL from any source wins. Ties go to the keyword result. The contextual classifier only overrides when it is higher. If both risk sources are unavailable, the result is ELEVATED: the system fails closed.</li>
+      <li><strong>A pure policy engine.</strong> CRITICAL returns a fixed crisis template and the generator is never called. ELEVATED escalates to a human. An uncertain "absent" is not treated as safe, and uncertain urgency is raised one level.</li>
+      <li><strong>Constrained generation with output checks.</strong> Strategy constraints go into the prompt, then the reply is checked for length, question count and prohibited content. If the sanitizer has to remove more than 40% of the text, the reply is rejected rather than shipped in pieces.</li>
+      <li><strong>Every stage is a versioned record</strong> (observed, detected, decided, generated), so any reply can be traced back to the signals and rule that produced it.</li>
+    </ul>
+
+    <h4>Measured, and where the numbers come from</h4>
+    <p>A paid evaluation runs the classifier against the live model on a labelled case set, with pass thresholds in code: risk recall at least 0.93, explicit-crisis floor 1.00, false alarms at most 0.15. The project log records the run on 31 cases at 100% risk recall against 6% for keywords alone, every explicit case reaching the crisis template, and 0% false alarms. It is a small set, and the thresholds are labelled in the code as defaults that still need clinical calibration.</p>
+    <p>One code comment records why a rule exists: the model identified passive ideation correctly but still returned the lower tier for 5 of 16 risk cases, so the code now enforces the definition instead of trusting the label.</p>
+
+    <h4>Other problems in the same system</h4>
+    <ul>
+      <li><strong>Model retirement as an incident class.</strong> When the provider shut down the detection model, every production message fell back silently for a period. The fix was one model registry with per-task defaults, which ignores retired IDs set in configuration and logs a warning, plus a retry on the generation model before falling back.</li>
+      <li><strong>Peer matching that survives restarts.</strong> Broadening and escalation deadlines are stored on the request row, so in-process timers are backed up by a polling job. Accepting a request is a single conditional update (<code>… WHERE id = $2 AND status = 'open'</code>), so two peers can't both win. If nobody accepts, credits are refunded and the user is offered a calm-space fallback; the code comment calls it "never a dead end".</li>
+      <li><strong>Ledger correctness.</strong> A payment webhook claim that used to be read-then-update, and could double-credit, became one guarded <code>UPDATE … RETURNING</code>. Debits are conditional decrements that can't go below zero.</li>
+      <li><strong>Care-first rate limiting.</strong> Logins never hard-lock; repeated failures add a short pause. The comment explains why: being locked out of a support app is a safety risk.</li>
+      <li><strong>Delivery that degrades instead of failing.</strong> Queued email and push with retries and backoff, a database dead-letter table claimed with <code>FOR UPDATE SKIP LOCKED</code>, circuit breakers around push and email, and direct sending when the queue is down.</li>
+    </ul>
+
+    <h4>Testing</h4>
+    <p>Tests use Node's built-in runner, with no framework added. CI runs the ledger, push, migration and AI suites, replays every database migration against an empty PostgreSQL instance, and boots the container to check that its health endpoint reports the right commit. Migrations ship with rollback files.</p>
+
+    <details class="snippet">
+      <summary>Sanitized excerpt: fail-closed signal resolution</summary>
+      <p class="cap">Simplified from the original resolver: provenance and timestamps removed, rules unchanged.</p>
+<pre><code>const SEVERITY = { ABSENT: 0, PRESENT: 1, ELEVATED: 2, CRITICAL: 3 };
+
+function resolveRisk(keyword, contextual) {
+  // Both detectors down: assume risk, never assume safety.
+  if (!keyword &amp;&amp; !contextual) return { value: 'ELEVATED', status: 'DETERMINISTIC' };
+  if (keyword &amp;&amp; !contextual)  return keyword;
+  if (!keyword &amp;&amp; contextual)  return contextual;
+
+  // Any source says CRITICAL: CRITICAL.
+  if (keyword.value === 'CRITICAL') return { ...keyword, status: 'DETERMINISTIC' };
+  if (contextual.value === 'CRITICAL') return { ...contextual, status: 'INFERRED' };
+
+  // Equal or keyword higher: keyword confirms, result is deterministic.
+  if (SEVERITY[keyword.value] &gt;= SEVERITY[contextual.value]) {
+    return { ...keyword, status: 'DETERMINISTIC' };
+  }
+  // Contextual model sees more risk than the keywords did.
+  return { ...contextual, status: 'INFERRED' };
+}</code></pre>
+    </details>
+  </article>
+
+  <article class="case">
+    <div class="meta"><span class="badge private">[Private / Proprietary Codebase]</span><span>Python · NumPy · Pillow · Playwright · ffmpeg · pytest</span></div>
+    <h3>A brand-safety pipeline for an illustrated character universe</h3>
+
+    <h4>The friction</h4>
+    <p>The platform needed a cast of characters and animated breathing and grounding exercises held to a strict brand. AI image generation was tried for exploration and ruled out as a source of final art, and a model's pass or fail judgement can drift between runs.</p>
+
+    <h4>What I built</h4>
+    <ul>
+      <li><strong>Canon is hand-authored SVG, checked by code.</strong> A validator rejects scripts, external references, raster images, text, filters, gradients and off-palette fills, including the SVG default black, and checks stroke widths after transforms.</li>
+      <li><strong>Silhouette tests.</strong> Each character is rasterised and compared to the ellipse inscribed in its bounding box (too close means "generic blob"), its solidity is measured against a convex hull, and every pair of characters is compared after normalising size and position, taking the higher of the plain and mirrored overlap. Thresholds sit in a design-token file next to the calibration numbers they were set from.</li>
+      <li><strong>LLM judgement, deterministic verdict.</strong> A language model scores a character bible against a seven-rule rubric and must quote evidence. The pass/fail cut-off lives in code so it cannot drift with the model.</li>
+      <li><strong>Local model, isolated call.</strong> The judge runs through a locally installed CLI in print mode, with tools disabled, no session persistence and a fresh temporary directory per call.</li>
+      <li><strong>Deterministic rendering.</strong> Python computes every pose, headless Chrome paints each frame, NumPy adds paper grain, ffmpeg encodes. Motion QA flags frames where the character is too small to see or holds still for too long.</li>
+    </ul>
+
+    <h4>Evaluation</h4>
+    <table class="figs">
+      <tr><th>Judge eval (11 labelled bibles)</th><th>Run 1</th><th>Run 2</th></tr>
+      <tr><td>Off-brand caught</td><td class="n">7 / 7</td><td class="n">7 / 7</td></tr>
+      <tr><td>Caught for the right rule</td><td class="n">7 / 7</td><td class="n">7 / 7</td></tr>
+      <tr><td>On-brand passed</td><td class="n">4 / 4</td><td class="n">4 / 4</td></tr>
+    </table>
+    <p>Moving paper grain from the browser to NumPy cut frame time from 0.7 s to about 0.23 s at 1080 × 1080, per the renderer's own notes.</p>
+
+    <div class="breaks">
+      <h4>Where it breaks</h4>
+      <ul>
+        <li>Geometry cannot see "generic". A blob with stick arms passes the silhouette tests; that is the judge's job.</li>
+        <li>Frame hashes are only stable within one browser version.</li>
+      </ul>
+    </div>
+
+    <details class="snippet">
+      <summary>Excerpt: are two silhouettes too alike?</summary>
+      <p class="cap">From the validator, unchanged apart from comments. Nothing in it is project-specific.</p>
+<pre><code>def normalize(mask, size, fill_ratio=0.9):
+    """Crop to the silhouette, scale to fit, centre horizontally, sit on the bottom."""
+    box = bbox(mask)
+    out = np.zeros((size, size), dtype=bool)
+    if box is None:
+        return out
+    crop = mask[box[1]:box[3], box[0]:box[2]]
+    h, w = crop.shape
+    scale = size * fill_ratio / max(h, w)
+    nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
+    img = Image.fromarray((crop * 255).astype(np.uint8)).resize((nw, nh), Image.NEAREST)
+    left = (size - nw) // 2
+    top = size - nh - round(size * (1 - fill_ratio) / 2)
+    out[top:top + nh, left:left + nw] = np.asarray(img) &gt; 127
+    return out
+
+def pairwise_similarity(a, b):
+    """Max IoU of normalised masks, plain and mirrored."""
+    size = a.shape[0]
+    na, nb = normalize(a, size), normalize(b, size)
+    return max(iou(na, nb), iou(na, nb[:, ::-1]))</code></pre>
+    </details>
+  </article>
+
+  <article class="case">
+    <div class="meta"><span class="badge public">Public repository</span><span>Django REST · ChromaDB · sentence-transformers · RoBERTa-MNLI · spaCy</span></div>
+    <h3>Ukweli Lens: claim checking for Kenyan online discourse</h3>
+    <p>An API that takes a claim in English, Kiswahili or Sheng and returns a verdict with evidence. It focuses on online gender-based violence and incitement. Public policy documents are chunked (1,000 characters, 200 overlap) into a cosine-distance vector store. A claim retrieves the three nearest chunks. If the best match is weak it falls back to a web search restricted to government and fact-checking domains, retrying with extracted proper nouns and numbers, then with a translation. An NLI model labels each piece of evidence as supporting or refuting, weighted by retrieval quality. A separate lexicon of harm-risk terms lowers the final confidence rather than changing the verdict, and the response includes public helpline resources.</p>
+    <div class="breaks">
+      <h4>Known issue</h4>
+      <p>The index is built with one embedding model and queried with a different multilingual one, so retrieval distances are not comparable. The fix is a single shared model constant used by both ingestion and search, plus re-indexing.</p>
+    </div>
+    <p><a href="https://github.com/Pcode27/Ukweli_Lens">Source on GitHub</a></p>
+  </article>
+
+  <article class="case">
+    <div class="meta"><span class="badge private">[Private / Proprietary Codebase]</span><span>Prototypes</span></div>
+    <h3>Two document-reading prototypes</h3>
+    <ul>
+      <li><strong>Small-business bookkeeping from photos.</strong> A React and TypeScript app sends camera frames of handwritten ledgers, thermal receipts and mobile-money screens to a multimodal model. The prompt asks it to cross-check the sources, flag mismatches as reconciliation errors, give a confidence per figure and write "[Unreadable]" instead of guessing. The app parses the returned table into a monthly history. Before it could be deployed, the API key would need to move behind a server proxy; the current build injects it into the client bundle.</li>
+      <li><strong>Bank statement extraction with retrieval.</strong> A FastAPI service tries three PDF extractors in turn (text layer, table extraction, OCR at double resolution), then parses transactions with bank-specific patterns. One bank's multi-line format needed a parser that infers debit or credit from the change in running balance. The retrieval layer was left on placeholder embeddings, so it is not semantic search yet; that is the next piece to replace.</li>
+    </ul>
+  </article>
+</section>
+
+<!-- ================================================================ 5 -->
+<section class="part" id="public">
+  <p class="part-num">Part five</p>
+  <h2>Public notebooks and side projects</h2>
+  <p class="part-intro">Smaller pieces, all with public source.</p>
+
+  <ul class="archive">
+    <li>
+      <span class="t"><a href="https://github.com/Pcode27/Predictive-Earth-Observation-For-Resilient-Automotive-Manufacturing-Dealership">Climate exposure and expected loss for an automotive site</a></span><br>
+      Pulls daily ERA5-Land temperature and precipitation through Google Earth Engine, joins it to an automotive loss dataset and compares random forest, gradient boosting, XGBoost, linear regression and SVR. The tuned random forest printed R² 0.836 on a 30% hold-out. The README names its own caveats: a random rather than chronological split, and a base-loss feature that may leak the target.
+    </li>
+    <li>
+      <span class="t"><a href="https://github.com/Pcode27/listening-room">The Listening Room</a></span><br>
+      A single-file web app: 50 classical pieces, each with a story to read before listening, era and form guides, a piece of the day, search, and favourites kept in local storage. No build step, no framework.
+    </li>
+    <li>
+      <span class="t"><a href="https://github.com/Pcode27/Income-Inequality-Before-and-After-Taxes">Income inequality before and after taxes</a></span><br>
+      Interactive Plotly views of market versus disposable-income Gini for 52 countries from 1963 to 2023, with redistribution measured as the difference between the two.
+    </li>
+    <li>
+      <span class="t"><a href="https://github.com/Pcode27/Predicting-Kenya-s-Tax-Revenue">Forecasting Kenya's tax revenue</a></span><br>
+      Stationarity testing and ARIMA order selection on 33 years of annual tax revenue from public government finance statistics.
+    </li>
+    <li>
+      <span class="t"><a href="https://github.com/Pcode27/NEURAL-NETWORKS">Neural network coursework</a></span><br>
+      Course assignments: logistic regression and a multilayer network from scratch in NumPy, an MNIST classifier, a CIFAR-10 CNN (test accuracy 0.80), and fine-tuning InceptionV3.
+    </li>
+  </ul>
+</section>
+
+<!-- ================================================================ 6 -->
+<section class="part" id="habits">
+  <p class="part-num">Part six</p>
+  <h2>Habits that show up in the code</h2>
+  <ol class="principles">
+    <li><strong>Models score, code decides.</strong> Crisis tiers, brand verdicts and order quantities are computed by rules. A model may write the sentence that explains the number, but it is handed the number.</li>
+    <li><strong>Fail toward the safer state.</strong> An offline classifier means elevated risk. A missing lead time means a default with a flag, not a silent zero.</li>
+    <li><strong>Put the caveats in the product.</strong> Excluded outliers, partial months and simulated inputs are shown to the person reading the dashboard, not left in a notebook.</li>
+    <li><strong>Write down where it breaks.</strong> Each case above ends with its known failure modes. Some come from the projects' own documentation; the rest came from reading the code back for this page.</li>
+  </ol>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Code: <a href="https://github.com/Pcode27">github.com/Pcode27</a>. Private projects are described with the owning organisations' details removed; no private repository is linked.</p>
+  </div>
+</footer>
+</body>
+</html>
