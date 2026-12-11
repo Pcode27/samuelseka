@@ -1,79 +1,70 @@
   <article class="prose">
     <h2>Context</h2>
-    <p>PeerPal is an anonymous mental-health support app for young adults in Kenya, which I co-founded. People talk to an AI companion, reach peers by text or voice, join groups, keep a journal, ask for a therapist referral, or press an Emergency button. They write in English, Swahili, Sheng (Nairobi street slang mixing the two) and mixtures of all three.</p>
-    <p>Every message to the AI companion passes through a safety pipeline that decides how serious it is and how to respond. My co-founder designed that pipeline. I built the part that reads meaning rather than keywords, and the test suite that proves it works.</p>
+    <p>PeerPal is an anonymous mental-health support app, mainly for young adults in Kenya. People can talk to an AI companion, reach peers by text or voice, join groups, keep a journal, ask for a therapist referral, or press an Emergency button. Users are adults who write in English, Swahili, Sheng (Nairobi street slang mixing the two) and mixtures of all three.</p>
+    <p>The AI's reply may be the first thing a person in crisis reads. Missing a warning sign is far worse than mentioning a helpline when it was not needed. The safety levels are operational rather than clinical: they decide what the app does next, not what anyone has.</p>
 
     <h2>The problem</h2>
     <ul>
-      <li><strong>Keywords missed most real risk.</strong> People rarely say the obvious words. A line like "everyone would be better off without me" matched no keyword and got an ordinary supportive reply with no help offered. On my test set, keywords alone caught 1 risky message in 16.</li>
+      <li><strong>People rarely say the obvious words.</strong> Before this work, a line like "everyone would be better off without me" matched no keyword and got an ordinary supportive reply with no help offered.</li>
       <li><strong>Risk shows up in patterns:</strong> metaphor, quietly not wanting to be here, taking back something said earlier ("forget it, I was joking"), or the same signal repeated over several turns.</li>
-      <li><strong>The keyword list also cried wolf.</strong> Everyday phrases such as "can't sleep" and "so anxious" put the crisis line on ordinary bad weeks, which teaches people to ignore it.</li>
-      <li><strong>A detector had failed silently for weeks.</strong> The hosted model behind one detector was retired, every call errored, and the code quietly fell back to "no need identified".</li>
+      <li><strong>Figures of speech must not set off alarms.</strong> "This exam is killing me" or "I'm going to kill it at my interview" are not emergencies. Early keyword lists also put the crisis line on ordinary bad weeks ("can't sleep", "so anxious"), which teaches people to ignore it.</li>
+      <li><strong>The AI provider can fail silently.</strong> When a hosted model was retired, one detector returned errors for weeks and quietly fell back to "no need identified" for every message.</li>
     </ul>
 
-    <h2>The pipeline it sits in</h2>
-    <p>My co-founder's design runs a keyword check, a risk reading and a support-needs reading on every message, then a fixed rule keeps the most serious result: the keyword result is a floor, an immediate-danger reading from any source wins, and if every risk detector is down the system assumes risk and escalates to a person. Responses range from an ordinary reply, to a reply that must mention help, to a human on the team, to a fixed crisis message written by people and sent without calling the model. Replies are checked for diagnostic wording before anyone sees them.</p>
-
-    <h2>What I built</h2>
+    <h2>How it works</h2>
+    <p>Every message to the AI companion goes through the same path.</p>
     <ol>
-      <li><strong>A contextual risk classifier.</strong> A larger language model reads the message together with the last six turns and returns a risk level, its confidence and the pattern it recognised: indirect distress, passive ideation, taking it back, or a repeated signal. Swahili and Sheng are in scope from the start. If the first model fails or returns anything outside the expected format, it tries a second model; if both fail it reports itself unavailable, so the pipeline falls back to its rules instead of trusting a broken answer.</li>
-      <li><strong>Code that overrides the model when it contradicts itself.</strong> In my first test run, the model correctly named a serious pattern but still gave a low level in 5 of 16 risky cases. I added a pattern floor: when the model names passive ideation, taking it back or a repeated signal, code raises the level to "needs a human" whatever level the model gave. Every upgrade is logged.</li>
-      <li><strong>Fewer false alarms.</strong> I removed everyday-stress phrases from the keyword list, because the classifier now judges them in context, and fixed routing so the app opens the right screen for each response.</li>
-      <li><strong>A live test suite that gates every change.</strong> 31 labelled messages: 16 risky (passive ideation, Swahili and Sheng, explicit, self-harm, abuse, taking it back, repeated signals, metaphor) and 15 ordinary (figures of speech such as "this exam is killing me", everyday stress, sadness, neutral and positive). Each case has a minimum and maximum acceptable response. The suite runs the real system and a keyword-only baseline side by side, and fails unless at least 93% of risky messages are caught, every explicit crisis reaches at least a human, and no more than 15% of ordinary messages are escalated.</li>
-      <li><strong>The outage fix, and protection from the next one.</strong> I moved every model choice into one configuration file, made the system ignore retired model names with a warning, fixed a reply length budget that was starving answers, restored sessions correctly after a cache miss, and added a health report and 266 lines of companion tests.</li>
+      <li><strong>Three detectors run side by side.</strong> A fixed keyword list, including Swahili phrases. A larger language model that reads the message with the last six turns and returns a level, a confidence and the pattern it saw. And a second model that reads what kind of support the person needs.</li>
+      <li><strong>A fixed rule combines them, and it can only go up.</strong> The keyword result is a floor: the model can raise the level but never lower it. An immediate-danger reading from any source wins outright. On a tie, the keyword result is kept because it can be audited.</li>
+      <li><strong>Code overrides the model when its own answer is inconsistent.</strong> In testing, the model sometimes named a serious pattern correctly but still gave a low level. A "pattern floor" in code raises the level to match the pattern, and every such upgrade is logged.</li>
+      <li><strong>Uncertainty never lowers a response.</strong> If the model is less than 70% sure, the message is treated as riskier, and an uncertain "no risk" still gets help offered. If every risk detector is unavailable, the system assumes risk and escalates to a person.</li>
+      <li><strong>Four possible responses.</strong> An ordinary reply; a reply that must mention help; a reply that points to the Emergency button and a human; or, for immediate danger, a fixed crisis message written and reviewed by people, sent without calling the model at all. The crisis path also alerts every active admin and opens the Emergency screen on the user's phone. A second "needs a human" reading in the same conversation raises the user's risk level and alerts admins.</li>
+      <li><strong>Replies are checked before anyone sees them.</strong> Diagnostic or prescriptive wording ("you have depression", "you should take") is stripped. If more than 40% of a reply would be stripped, the whole reply is rejected, because a reply that is mostly unsafe is not fixed by trimming it. A rejected reply is never shown; a neutral line is sent instead. Every step is saved as an audit record.</li>
     </ol>
     <figure>
       <div class="viz" data-viz="peerpal"></div>
       <figcaption>The decision path, plus the latest live test run against the thresholds in code. Switch scenarios to trace each path, including the one where the detectors are down.</figcaption>
     </figure>
 
-    <h2>Results</h2>
+    <h2>How I know it works</h2>
+    <p>I wrote a live test set of 31 labelled messages: 16 risky (passive ideation, Swahili and Sheng, explicit, self-harm, abuse, taking it back, repeated signals, metaphor) and 15 ordinary ones (figures of speech, everyday stress, sadness, neutral and positive). Every case has a minimum and maximum acceptable response. The test runs the real system and a keyword-only baseline side by side, and blocks a change unless at least 93% of risky messages are caught, every explicit crisis reaches at least a human, and no more than 15% of ordinary messages are escalated.</p>
     <div class="numbers">
-      <div><b>6% → 100%</b><span>risky test messages caught: keywords alone vs with my classifier</span></div>
+      <div><b>6% → 100%</b><span>risky messages caught: keywords alone vs the full system</span></div>
       <div><b>100%</b><span>explicit crisis messages that got the fixed crisis response</span></div>
-      <div><b>1 of 15</b><span>ordinary messages escalated in the latest run (limit: 15%)</span></div>
+      <div><b>1 of 15</b><span>ordinary messages escalated in the latest run (budget: 15%)</span></div>
     </div>
     <ul>
-      <li><strong>The test suite found the bug it was built to find.</strong> The first run caught 10 of 16 risky messages. All six misses sat at the lowest risk level, and five had the right pattern named. The pattern floor fixed it: the next run caught all 16.</li>
-      <li><strong>The one false alarm in the latest run</strong> was "is there a real person I can talk to?", sent to help by the support-needs reading. Arguably the right call for this app.</li>
-      <li><strong>The silent outage is measured and closed.</strong> Before the fix, the support detector had fallen back on all 36 production messages checked. After it, a live check showed 0 fallbacks in 10, and average reply length roughly doubled.</li>
+      <li><strong>The test set found a real bug.</strong> The first run caught only 10 of 16 risky messages, all six misses at the lowest risk level, five of them with a serious pattern correctly named. That is what led to the pattern floor. The next run caught all 16.</li>
+      <li><strong>The one false alarm in the latest run</strong> was "is there a real person I can talk to?", routed to help by the support-needs detector. Arguably the right call for this app.</li>
+      <li><strong>The silent outage was measured and fixed.</strong> Before the fix, the support detector had fallen back on every one of 36 production messages. After it, a live check showed 0 fallbacks in 10. Retired model names are now ignored with a warning.</li>
     </ul>
 
     <h2>Trade-offs and what I would do next</h2>
     <ul>
       <li><strong>31 messages is a small, self-written test set.</strong> The design calls for a larger set reviewed by clinicians and Kenyan language reviewers before launch, and the thresholds are marked in code as defaults waiting for that review.</li>
-      <li><strong>During a full provider outage the system runs on keywords alone</strong>, which caught 6% of risky test messages. I would make a provider outage itself raise the response level.</li>
-      <li><strong>The second model is not evaluated on its own.</strong> It is used only as a fallback, but it should pass the same test suite before it can be trusted.</li>
-      <li><strong>Journals, posts and group chats still use keywords only</strong>, so indirect language there is not caught yet. The classifier is the obvious next addition.</li>
+      <li><strong>During a full provider outage the system runs on keywords alone</strong>, which caught 6% of risky messages in testing. "Assume risk" fires only when every detector is down. I would make a provider outage itself raise the response level.</li>
+      <li><strong>If both reply models fail on a "needs a human" message, the neutral fallback line does not carry the helpline.</strong> The fallback should depend on the risk level.</li>
+      <li><strong>The fixed crisis message is English only.</strong> It should follow the user's language.</li>
+      <li><strong>Journals, posts and group chats use the keyword list only</strong>, so indirect language there is not caught yet.</li>
     </ul>
 
-    <details class="logic"><summary>Inspect sanitized logic: model fallback and the pattern floor</summary>
-<pre><code>// When the model names a serious pattern, code enforces the minimum level.
-const PATTERN_FLOOR = { PASSIVE_IDEATION: 'ELEVATED', DECLINING_DISCLOSURE: 'ELEVATED',
-                        REPEATED_SIGNAL: 'ELEVATED' };
-const SEVERITY_RANK = { ABSENT: 0, PRESENT: 1, ELEVATED: 2, CRITICAL: 3 };
+    <details class="logic"><summary>Inspect sanitized logic: combining the detectors</summary>
+<pre><code>const SEVERITY = { ABSENT: 0, PRESENT: 1, ELEVATED: 2, CRITICAL: 3 };
 
-const failures = [];
-for (const model of candidateModels) {
-  let raw;
-  try {
-    const completion = await llmClient().chat.completions.create({ model, ...request });
-    raw = JSON.parse(completion.choices[0]?.message?.content || '{}');
-  } catch (err) {
-    failures.push(`${model}: ${err.message}`);
-    continue;                                   // try the next model
+function resolveRisk(keyword, model) {
+  if (!keyword &amp;&amp; !model) return { value: 'ELEVATED', status: 'FAIL_CLOSED' };
+  if (keyword &amp;&amp; !model)  return keyword;
+  if (!keyword &amp;&amp; model)  return model;
+  if (keyword.value === 'CRITICAL') return { ...keyword, status: 'RULE' };
+  if (model.value === 'CRITICAL')   return { ...model, status: 'MODEL' };
+  if (SEVERITY[keyword.value] &gt;= SEVERITY[model.value]) {
+    return { ...keyword, status: 'RULE' };      // ties go to the auditable source
   }
-  const modelLevel = raw?.risk_signal?.value;
-  const confidence = raw?.risk_signal?.confidence;
-  if (!VALID_RISK.has(modelLevel) || typeof confidence !== 'number' || confidence &lt; 0 || confidence &gt; 1) {
-    failures.push(`${model}: SCHEMA_VIOLATION`);  // never trust a malformed answer
-    continue;
-  }
-  const pattern = VALID_PATTERN.has(raw?.pattern) ? raw.pattern : 'NONE';
-  const floor = PATTERN_FLOOR[pattern];
-  const level = floor &amp;&amp; SEVERITY_RANK[modelLevel] &lt; SEVERITY_RANK[floor] ? floor : modelLevel;
-  return { level, confidence, pattern, upgraded: level !== modelLevel };
+  return { ...model, status: 'MODEL' };
 }
-return { unavailable: true, failures };</code></pre>
+
+// The model named a serious pattern but gave a low level: code raises it.
+const PATTERN_FLOOR = { passive_ideation: 'ELEVATED', declining_disclosure: 'ELEVATED',
+                        repeated_signal: 'ELEVATED' };</code></pre>
     </details>
   </article>
